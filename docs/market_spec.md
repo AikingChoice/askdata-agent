@@ -17,23 +17,23 @@
 - 固定价 $300，要求：本体/语义层、NL-to-SQL/GraphQL、schema linking、guardrails、评估
 - 采用它的“语义层 + 校验”部分；预算与要求明显错配，不作为报价参考
 
-选这两条的原因：它们和国内中小厂 ChatBI / 数据应用岗位的技术栈重叠最高（Python + FastAPI + LangGraph + RAG + SQL + Docker + 评估），而不是纯数据工程（Airflow/dbt/数仓）或纯算法岗。
+选这两条的原因：它们聚焦于 ChatBI / 数据分析 Agent 的核心工程链路（Python + FastAPI + LangGraph + RAG + SQL + Docker + 评估），而不是离线 ETL（Airflow/dbt/数仓）或纯模型训练。
 
-## 2. 与国内招聘栈的对照
+## 2. 技术栈与工程取舍
 
-| 国内中小厂常见要求 | 本项目 | 说明 |
+| 工程能力 | 本项目 | 说明 |
 |---|---|---|
 | Python / FastAPI | 是 | `app/main.py`，同步接口 + SSE |
 | LangGraph 编排 | 是 | `app/pipeline.py`，supervisor 分支 + 修复环 |
 | RAG / 混合检索 | 是 | BM25 + TF-IDF 向量 + RRF；指标文档与已验证 SQL 示例 |
 | 指标口径 / 语义层 | 是 | `metrics.yml` v2 + `app/semantic_layer.py`，生成后口径校验 |
-| PostgreSQL / MySQL | 部分 | demo 用 SQLite，DDL 是可移植子集；生产替换点见限制 |
-| Redis / 消息队列 | 否 | 单机 demo 不需要；会话落 SQLite |
+| PostgreSQL / MySQL | 部分 | 试点包默认 SQLite，DDL 为可移植子集；生产替换点见限制 |
+| Redis / 消息队列 | 否 | 单实例部署暂不需要；会话落 SQLite |
 | Docker | 是 | `Dockerfile` / `docker-compose.yml` |
-| Kubernetes / Helm | 否 | 与“快速入职作品集”无关，未做 |
+| Kubernetes / Helm | 否 | 单机私有化试点阶段未引入 |
 | SSE / 流式输出 | 是 | `POST /api/ask/stream` |
 | 评估 / tracing / 成本 | 是 | 40 条评估 + span/token + JSONL trace |
-| 权限 / 多租户 | 部分 | 只读账号 + 表白名单；无登录、无 RLS |
+| 权限 / 多租户 | 部分 | 已支持本地登录、三角色鉴权与表白名单；未做多租户与 RLS |
 
 ## 3. JD 条目 → 实现 → 证据
 
@@ -50,14 +50,14 @@
 | 评估与 tracing | 40 条 golden；节点 span、token、可选单价成本；JSONL trace | `docs/eval_report.md`；`GET /api/traces` |
 | 成本优化 | token 计量 + 单价可配置；推理模型 `max_tokens` 调到 8000 避免思考占满预算 | `app/llm.py`、`app/config.py` |
 | HITL 审批 | 未做 | 本项目只读，没有影响外部系统的动作；写操作在路由层直接拒答 |
-| 多租户隔离 | 未做 | 单用户 demo；生产需要 RLS/租户列/独立只读角色 |
+| 多租户隔离 | 未做 | 单租户单实例（支持本地多用户角色鉴权）；生产多租户需要 RLS/租户列 |
 | AWS / OpenSearch / K8s | 未做 | 用本地 SQLite 与本地向量替代；接口可替换，但不声称已实现 |
 
 ## 4. 可复现的证据
 
 ```bash
 python scripts/load_db.py --fresh
-python -m pytest -q                    # 69 tests
+python -m pytest -q                    # 108 tests
 python scripts/run_eval.py             # 40 条真实模型评估
 python scripts/eval_adversarial.py     # 注入/越权/危险 SQL
 python scripts/eval_schema_retrieval.py

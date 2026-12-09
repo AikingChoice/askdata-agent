@@ -165,7 +165,7 @@ Qwen 首轮 EX 为 83.3%，补了确定性时间区间、中位数规则、结�
 ## 开发
 
 ```bash
-uv run pytest -q                # 103 tests
+uv run pytest -q                # 108 tests
 python scripts/demo.py          # 真实 Qwen
 python scripts/demo.py --mock   # 不调用外部模型
 python scripts/acceptance.py --base http://127.0.0.1:8000 --admin admin --password '<ADMIN_PASSWORD>'

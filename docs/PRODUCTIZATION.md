@@ -16,7 +16,7 @@
 
 ## 2. 与同类产品的差距和本版取舍
 
-参考 SQLBot（工作空间、行/列权限、SSO、仪表板）与企业 ChatBI 的通用要求（RBAC、脱敏、审计、只读库、限流、可观测），本版取"最小可交付闭环"：
+参考 SQLBot（工作空间、行/列权限、SSO、仪表板）与企业 ChatBI 的通用要求（RBAC、脱敏、审计、只读库、限流、可观测），本版先实现最小可交付范围：
 
 | 能力 | v1.0 试点包 | 后续版本 |
 |---|---|---|
@@ -49,7 +49,7 @@
 - 首次启动自动创建 admin（`ADMIN_PASSWORD`；未配置时生成随机口令写入 `data/admin-initial-password.txt`）
 - 健康检查 `/api/health`（存活）、`/api/ready`（数据库与模型配置）
 - 指标 `/metrics`（可选 Bearer Token）
-- 备份：`scripts/backup.sh` 打包 `data/` 与语义层备份
+- 备份：`scripts/backup.py` 打包 `data/` 与语义层备份
 
 ## 5. 验收标准（交付前必须全部通过）
 
