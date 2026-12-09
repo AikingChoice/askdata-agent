@@ -1,6 +1,8 @@
 services:
   app:
     build: .
+    image: askdata:1.0.0
+    restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
@@ -8,6 +10,17 @@ services:
         required: false
     environment:
       ASK_DATA_DB: /app/data/askdata.db
+      APP_DB: /app/data/app.db
+      SESSION_DB: /app/data/sessions.db
+      BACKUP_DIR: /app/data/backups
+      TRACE_LOG_PATH: /app/data/traces.jsonl
       ASK_TIMEOUT_SECONDS: "30"
       RETRIEVAL_TOP_K: "8"
       REPAIR_MAX_ATTEMPTS: "3"
+      AUDIT_RETENTION_DAYS: "180"
+    volumes:
+      - ./data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

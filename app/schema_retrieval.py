@@ -1,21 +1,7 @@
 from __future__ import annotations
 
-import math
-import re
-from collections import Counter
-
+from .hybrid import BM25, HybridIndex, tokenize  # noqa: F401
 from .schema_catalog import KEYWORDS, TABLE_DESCRIPTIONS, select_tables
-
-CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-ASCII_RE = re.compile(r"[a-z0-9]+")
-
-
-def tokenize(text: str) -> list[str]:
-    text = text.lower()
-    ascii_tokens = ASCII_RE.findall(text)
-    cjk_chars = CJK_RE.findall(text)
-    bigrams = [cjk_chars[i] + cjk_chars[i + 1] for i in range(len(cjk_chars) - 1)]
-    return ascii_tokens + cjk_chars + bigrams
 
 
 def table_document(table: str, info: dict) -> str:
@@ -25,48 +11,17 @@ def table_document(table: str, info: dict) -> str:
     return " ".join(parts)
 
 
+def table_documents(schema: dict[str, dict]) -> list[tuple[str, str]]:
+    return [(table, table_document(table, schema[table])) for table in schema]
+
+
 class BM25Retriever:
     def __init__(self, schema: dict[str, dict], k1: float = 1.5, b: float = 0.75):
         self.tables = list(schema)
-        self.k1 = k1
-        self.b = b
-        self.documents = [
-            tokenize(table_document(table, schema[table])) for table in self.tables
-        ]
-        self.doc_lengths = [len(tokens) for tokens in self.documents]
-        self.avgdl = sum(self.doc_lengths) / max(len(self.doc_lengths), 1)
-        self.term_frequencies = [Counter(tokens) for tokens in self.documents]
-        document_frequency: Counter[str] = Counter()
-        for tokens in self.documents:
-            document_frequency.update(set(tokens))
-        total = len(self.documents)
-        self.idf = {
-            term: math.log(1 + (total - frequency + 0.5) / (frequency + 0.5))
-            for term, frequency in document_frequency.items()
-        }
+        self.index = BM25(table_documents(schema), k1=k1, b=b)
 
     def search(self, query: str, k: int = 6) -> list[tuple[float, str]]:
-        query_tokens = tokenize(query)
-        scored: list[tuple[float, str]] = []
-        for index, frequencies in enumerate(self.term_frequencies):
-            score = 0.0
-            for term in query_tokens:
-                frequency = frequencies.get(term, 0)
-                if not frequency:
-                    continue
-                denominator = frequency + self.k1 * (
-                    1 - self.b + self.b * self.doc_lengths[index] / self.avgdl
-                )
-                score += (
-                    self.idf.get(term, 0.0)
-                    * frequency
-                    * (self.k1 + 1)
-                    / denominator
-                )
-            if score > 0:
-                scored.append((score, self.tables[index]))
-        scored.sort(key=lambda item: (-item[0], item[1]))
-        return scored[:k]
+        return self.index.search(query, k=k)
 
 
 def build_fk_graph(schema: dict[str, dict]) -> dict[str, set[str]]:
@@ -91,10 +46,15 @@ def retrieve_tables(
     top_k: int = 6,
     expand: bool = True,
     retriever: BM25Retriever | None = None,
+    mode: str = "hybrid",
 ) -> list[str]:
-    retriever = retriever or BM25Retriever(schema)
-    hits = retriever.search(question, k=top_k)
-    seeds = [table for score, table in hits if score > 0]
+    if mode == "bm25":
+        retriever = retriever or BM25Retriever(schema)
+        hits = retriever.search(question, k=top_k)
+        seeds = [table for score, table in hits if score > 0]
+    else:
+        index = HybridIndex(table_documents(schema))
+        seeds = [hit.doc_id for hit in index.search(question, k=top_k, mode=mode)]
     if not seeds:
         return select_tables(question, schema, limit=top_k)
 

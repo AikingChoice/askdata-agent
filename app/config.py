@@ -22,7 +22,19 @@ class Settings:
         default_factory=lambda: _path("ASK_DATA_DB", DATA_DIR / "askdata.db")
     )
     metrics_path: Path = field(default_factory=lambda: DATA_DIR / "metrics.yml")
-    llm_mode: str = field(default_factory=lambda: os.getenv("LLM_MODE", "deepseek"))
+    llm_mode: str = field(default_factory=lambda: os.getenv("LLM_MODE", "qwen"))
+    qwen_api_key: str = field(
+        default_factory=lambda: os.getenv("DASHSCOPE_API_KEY")
+        or os.getenv("QWEN_API_KEY", "")
+    )
+    qwen_base_url: str = field(
+        default_factory=lambda: os.getenv(
+            "QWEN_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        )
+    )
+    qwen_model: str = field(
+        default_factory=lambda: os.getenv("QWEN_MODEL", "qwen3.5-omni-plus")
+    )
     deepseek_api_key: str = field(default_factory=lambda: os.getenv("DEEPSEEK_API_KEY", ""))
     deepseek_base_url: str = field(
         default_factory=lambda: os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
@@ -38,4 +50,61 @@ class Settings:
     )
     repair_max_attempts: int = field(
         default_factory=lambda: int(os.getenv("REPAIR_MAX_ATTEMPTS", "3"))
+    )
+    retrieval_mode: str = field(
+        default_factory=lambda: os.getenv("RETRIEVAL_MODE", "hybrid")
+    )
+    exemplars_path: Path = field(
+        default_factory=lambda: _path("EXEMPLARS_PATH", DATA_DIR / "exemplars.jsonl")
+    )
+    max_exemplars: int = field(
+        default_factory=lambda: int(os.getenv("MAX_EXEMPLARS", "2"))
+    )
+    enable_exemplars: bool = field(
+        default_factory=lambda: os.getenv("ENABLE_EXEMPLARS", "1") == "1"
+    )
+    enable_intent_fallback: bool = field(
+        default_factory=lambda: os.getenv("ENABLE_INTENT_FALLBACK", "1") == "1"
+    )
+    session_db_path: Path = field(
+        default_factory=lambda: _path("SESSION_DB", DATA_DIR / "sessions.db")
+    )
+    app_db_path: Path = field(
+        default_factory=lambda: _path("APP_DB", DATA_DIR / "app.db")
+    )
+    audit_retention_days: int = field(
+        default_factory=lambda: int(os.getenv("AUDIT_RETENTION_DAYS", "180"))
+    )
+    session_days: int = field(
+        default_factory=lambda: int(os.getenv("AUTH_SESSION_DAYS", "7"))
+    )
+    admin_username: str = field(
+        default_factory=lambda: os.getenv("ADMIN_USERNAME", "admin")
+    )
+    admin_password: str = field(
+        default_factory=lambda: os.getenv("ADMIN_PASSWORD", "")
+    )
+    cookie_secure: bool = field(
+        default_factory=lambda: os.getenv("COOKIE_SECURE", "0") == "1"
+    )
+    ask_rate_limit_per_min: int = field(
+        default_factory=lambda: int(os.getenv("ASK_RATE_LIMIT_PER_MIN", "30"))
+    )
+    login_rate_limit_per_min: int = field(
+        default_factory=lambda: int(os.getenv("LOGIN_RATE_LIMIT_PER_MIN", "5"))
+    )
+    max_body_bytes: int = field(
+        default_factory=lambda: int(os.getenv("MAX_BODY_BYTES", "1048576"))
+    )
+    metrics_token: str = field(
+        default_factory=lambda: os.getenv("METRICS_TOKEN", "")
+    )
+    backup_dir: Path = field(
+        default_factory=lambda: _path("BACKUP_DIR", DATA_DIR / "backups")
+    )
+    llm_price_input_per_1m: float = field(
+        default_factory=lambda: float(os.getenv("LLM_PRICE_INPUT_PER_1M", "0"))
+    )
+    llm_price_output_per_1m: float = field(
+        default_factory=lambda: float(os.getenv("LLM_PRICE_OUTPUT_PER_1M", "0"))
     )

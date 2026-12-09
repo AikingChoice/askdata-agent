@@ -1,6 +1,10 @@
-version: 1
+version: 2
 currency: CNY
 timezone: Asia/Shanghai
+governance:
+  owner: data-platform
+  reviewed_at: 2026-11-06
+  change_policy: "指标公式或口径变更必须同步更新 caliber_rules 与 tests/test_semantic_layer.py"
 
 time_defaults:
   default_range: last_month
@@ -9,6 +13,7 @@ time_defaults:
 
 dimensions:
   date:
+    label: 日期
     table: dim_dates
     key: date_id
     columns:
@@ -16,63 +21,95 @@ dimensions:
       quarter: quarter_num
       month: month_num
       week: week_num
+    column_labels:
+      year_num: 年份
+      quarter_num: 季度
+      month_num: 月份
+      week_num: 周
+      date_id: 日期
     synonyms:
       - 时间
       - 日期
       - 月份
   region:
+    label: 区域
     table: dim_regions
     key: region_id
     group_by: region_group
     city_column: city
+    column_labels:
+      region_group: 区域
+      region_name: 区域
+      city: 城市
     synonyms:
       - 地区
       - 大区
       - 区域
   city:
+    label: 城市
     table: dim_regions
     key: region_id
     group_by: city
+    column_labels:
+      city: 城市
     synonyms:
       - 城市
   channel:
+    label: 渠道
     table: dim_channels
     key: channel_id
     name_column: channel_name
+    column_labels:
+      channel_name: 渠道
     synonyms:
       - 渠道
       - 来源
   category:
+    label: 品类
     table: dim_products
     key: product_id
     group_by: category
+    column_labels:
+      category: 品类
     synonyms:
       - 品类
       - 类目
   brand:
+    label: 品牌
     table: dim_products
     key: product_id
     group_by: brand
+    column_labels:
+      brand: 品牌
     synonyms:
       - 品牌
   customer_segment:
+    label: 客户分层
     table: dim_customers
     key: customer_id
     group_by: segment
+    column_labels:
+      segment: 客户分层
     synonyms:
       - 客户分层
       - 用户类型
   sales_rep:
+    label: 负责人
     table: dim_sales_reps
     key: rep_id
     name_column: name
+    column_labels:
+      name: 负责人
     synonyms:
       - 销售
       - 负责人
   campaign:
+    label: 活动
     table: dim_campaigns
     key: campaign_id
     name_column: name
+    column_labels:
+      name: 活动
     synonyms:
       - 活动
       - 营销活动
@@ -80,6 +117,7 @@ dimensions:
 metrics:
   gmv:
     label: GMV
+    format: currency
     definition: "成交总额：按下单时间统计，含税、未扣退款，排除取消订单。"
     grain: order
     time_column: fact_orders.date_id
@@ -100,6 +138,7 @@ metrics:
     caveats: "净收入 = GMV - 退款金额；两者不要混用。"
   net_revenue:
     label: 净收入
+    format: currency
     definition: "GMV 扣除退款金额后的收入，按下单时间归集，退款按订单归集。"
     grain: order
     time_column: fact_orders.date_id
@@ -122,6 +161,7 @@ metrics:
     caveats: "退款按订单归集，避免按下单时间/退款时间造成口径漂移。"
   order_count:
     label: 订单数
+    format: int
     definition: "已支付订单数，排除取消订单，按订单去重。"
     grain: order
     time_column: fact_orders.date_id
@@ -139,6 +179,7 @@ metrics:
     caveats: "不要用明细行数代替订单数。"
   aov:
     label: 客单价
+    format: currency
     definition: "GMV 除以订单数。"
     grain: order
     time_column: fact_orders.date_id
@@ -156,6 +197,7 @@ metrics:
     caveats: "分母用订单数，不是客户数。"
   refund_rate:
     label: 退款率
+    format: percent
     definition: "退款金额占 GMV 的比例，退款按订单归集。"
     grain: order
     time_column: fact_orders.date_id
@@ -175,6 +217,7 @@ metrics:
     caveats: "退款金额可能多次发生；先按订单聚合再计算比例。"
   return_rate:
     label: 退货率
+    format: percent
     definition: "发生退款的订单数占已支付订单数的比例。"
     grain: order
     time_column: fact_orders.date_id
@@ -194,6 +237,7 @@ metrics:
     caveats: "退款订单不等于退货订单；当前 demo 用退款订单近似。"
   repeat_purchase_rate:
     label: 复购率
+    format: percent
     definition: "统计周期内下单 ≥2 次的客户数占支付客户数的比例。"
     grain: customer
     time_column: fact_orders.date_id
@@ -212,6 +256,7 @@ metrics:
     caveats: "先按客户聚合订单数，再算比例；不要按订单行算。"
   gross_margin:
     label: 毛利率
+    format: percent
     definition: "（净收入 - 商品成本）/ 净收入。"
     grain: order
     time_column: fact_orders.date_id
@@ -230,11 +275,12 @@ metrics:
       - brand
     synonyms:
       - 毛利占比
-    caveats: "成本用商品维 cost；退款会同时影响收入和成本，需按订单归集。"
+    caveats: "成本用商品维 cost；退款只影响收入，成本按订单明细原值计算，不要按退款比例分摊成本。"
 
 supporting_measures:
   refund_amount:
     label: 退款金额
+    format: currency
     definition: "退款单金额合计，按退款发生时间统计。"
     grain: refund
     time_column: fact_refunds.refund_date_id
@@ -247,8 +293,11 @@ supporting_measures:
       - category
     synonyms:
       - 退款额
+      - 退款原因
+      - 退款单数
   new_customer_count:
     label: 新增客户数
+    format: int
     definition: "按注册日期统计的新客户数。"
     grain: customer
     time_column: dim_customers.register_date_id
@@ -261,8 +310,10 @@ supporting_measures:
       - customer_segment
     synonyms:
       - 新客数
+      - 新客
   paying_customer_count:
     label: 支付客户数
+    format: int
     definition: "统计周期内有已支付订单的客户数。"
     grain: customer
     time_column: fact_orders.date_id
@@ -299,6 +350,7 @@ ambiguities:
 derived_metrics:
   category_gmv:
     label: 品类销售额
+    format: currency
     definition: "品类销售额按明细金额汇总，不做订单折扣分摊。"
     formula: "SUM(oi.amount)"
     source_tables:
@@ -311,9 +363,12 @@ derived_metrics:
     synonyms:
       - 品类销售额
       - 品类成交额
+      - 品牌销售额
+      - 品牌成交额
     caveats: "不要用订单 net_amount 直接 JOIN 明细，会因一对多 fan-out 放大金额。"
   category_gross_margin:
     label: 品类毛利率
+    format: percent
     definition: "品类口径：(明细金额 - 明细成本) / 明细金额；不做订单折扣分摊。"
     formula: "(SUM(oi.amount) - SUM(oi.quantity * p.cost)) / NULLIF(SUM(oi.amount), 0)"
     source_tables:
@@ -326,3 +381,63 @@ derived_metrics:
     synonyms:
       - 品类毛利率
     caveats: "整体毛利率用订单净收入；品类/商品毛利率用明细金额，避免把订单折扣硬分摊到品类。"
+
+# 机器可校验的口径规则。生成 SQL 后逐条检查，命中 hard 规则进入修复循环。
+caliber_rules:
+  gmv:
+    require_tables: [fact_orders]
+    require_cancelled_filter: true
+    forbid_columns: [amount, gross_amount]
+    reason: "订单口径金额用 net_amount；amount 是明细行金额，会因一对多 fan-out 放大。"
+  net_revenue:
+    require_tables: [fact_orders, fact_refunds]
+    require_cancelled_filter: true
+    forbid_columns: [amount, gross_amount]
+  order_count:
+    require_tables: [fact_orders]
+    require_cancelled_filter: true
+    forbid_columns: []
+  aov:
+    require_tables: [fact_orders]
+    require_cancelled_filter: true
+    forbid_columns: [amount, gross_amount]
+    reason: "分母必须是订单数，不是客户数或明细行数。"
+  refund_rate:
+    require_tables: [fact_orders, fact_refunds]
+    require_cancelled_filter: true
+    forbid_columns: [gross_amount]
+    reason: "退款金额按订单聚合后再算比例，避免多次退款重复放大。"
+  return_rate:
+    require_tables: [fact_orders, fact_refunds]
+    require_cancelled_filter: true
+    forbid_columns: [gross_amount]
+  repeat_purchase_rate:
+    require_tables: [fact_orders]
+    require_cancelled_filter: true
+    forbid_columns: []
+  gross_margin:
+    require_tables: [fact_orders, fact_order_items, fact_refunds, dim_products]
+    require_cancelled_filter: true
+    forbid_columns: []
+  refund_amount:
+    require_tables: [fact_refunds]
+    require_cancelled_filter: false
+    forbid_columns: []
+  new_customer_count:
+    require_tables: [dim_customers]
+    require_cancelled_filter: false
+    forbid_columns: []
+  paying_customer_count:
+    require_tables: [fact_orders]
+    require_cancelled_filter: true
+    forbid_columns: []
+  category_gmv:
+    require_tables: [fact_orders, fact_order_items, dim_products]
+    require_cancelled_filter: true
+    forbid_columns: [net_amount, gross_amount]
+    reason: "品类口径用明细金额；订单 net_amount JOIN 明细会 fan-out。"
+  category_gross_margin:
+    require_tables: [fact_orders, fact_order_items, dim_products]
+    require_cancelled_filter: true
+    forbid_columns: [net_amount, gross_amount]
+    reason: "品类毛利按明细金额与明细成本计算，不做订单折扣分摊。"

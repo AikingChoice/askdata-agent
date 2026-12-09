@@ -1,31 +1,44 @@
 from __future__ import annotations
 
+import operator
 import time
-from typing import TypedDict
+from datetime import date
+from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
 from .config import Settings
+from .exemplars import ExemplarIndex, format_exemplars, load_exemplars
 from .executor import execute_readonly
-from .metrics import format_metrics
+from .followup import resolve_followup
+from .memory import ConversationStore
+from .metrics import load_metrics
 from .schema_catalog import format_schema
+from .result_shape import pivot_months, wants_month_pivot
 from .schema_retrieval import retrieve_tables
-from .semantic import analyze_question
+from .semantic import Analysis, analyze_question
+from .semantic_layer import SemanticLayer
 from .sql_guard import guard_sql
+from .time_ranges import build_time_ranges, format_time_ranges
 
 
 class AskState(TypedDict, total=False):
     question: str
+    resolved_question: str
+    session_id: str
     route: str
     answer: str
     analysis: dict
     selected_tables: list[str]
     schema_text: str
     metrics_text: str
+    examples_text: str
+    metric_keys: list[str]
     raw_sql: str
     sql: str | None
     guard_ok: bool
     guard_reason: str
+    caliber_issues: list[dict]
     columns: list[str]
     rows: list[dict]
     row_count: int
@@ -35,6 +48,9 @@ class AskState(TypedDict, total=False):
     attempts: int
     max_attempts: int
     trace: list[str]
+    spans: Annotated[list[dict], operator.add]
+    llm_calls: Annotated[list[dict], operator.add]
+    event_sink: object
 
 
 class AskPipeline:
@@ -43,11 +59,54 @@ class AskPipeline:
         self.schema = schema
         self.metrics = metrics
         self.llm = llm
+        self.dimension_values = self._load_dimension_values()
+        self.layer = SemanticLayer(metrics, self.dimension_values)
+        self.exemplars = ExemplarIndex(load_exemplars(settings.exemplars_path))
+        self.memory = ConversationStore(settings.session_db_path)
+        self.as_of = self._data_as_of()
+        self.time_ranges_text = format_time_ranges(
+            build_time_ranges(date.fromisoformat(self.as_of))
+        )
         self.graph = self._build_graph()
+
+    def reload_semantic(self) -> None:
+        self.metrics = load_metrics(self.settings.metrics_path)
+        self.layer = SemanticLayer(self.metrics, self.dimension_values)
+
+    def _load_dimension_values(self) -> dict[str, set[str]]:
+        queries = {
+            "region_group": "SELECT DISTINCT region_group AS v FROM dim_regions",
+            "segment": "SELECT DISTINCT segment AS v FROM dim_customers",
+            "channel_name": "SELECT DISTINCT channel_name AS v FROM dim_channels",
+            "category": "SELECT DISTINCT category AS v FROM dim_products",
+            "brand": "SELECT DISTINCT brand AS v FROM dim_products",
+        }
+        values: dict[str, set[str]] = {}
+        for key, sql in queries.items():
+            execution = execute_readonly(self.settings.db_path, sql, max_rows=200)
+            if execution.error:
+                continue
+            found = {row["v"] for row in execution.rows if row.get("v") is not None}
+            if found:
+                values[key] = found
+        return values
+
+    def _data_as_of(self) -> str:
+        execution = execute_readonly(
+            self.settings.db_path,
+            "SELECT MAX(date_id) AS d FROM fact_orders",
+            max_rows=1,
+        )
+        value = execution.rows[0]["d"] if execution.rows else None
+        text = str(value or "")
+        if len(text) == 8:
+            return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+        return text or "未知"
 
     def _build_graph(self):
         graph = StateGraph(AskState)
         graph.add_node("analyze", self._analyze)
+        graph.add_node("knowledge", self._knowledge)
         graph.add_node("retrieve", self._retrieve)
         graph.add_node("generate", self._generate)
         graph.add_node("guard", self._guard)
@@ -58,8 +117,9 @@ class AskPipeline:
         graph.add_conditional_edges(
             "analyze",
             self._after_analyze,
-            {"retrieve": "retrieve", END: END},
+            {"retrieve": "retrieve", "knowledge": "knowledge", END: END},
         )
+        graph.add_edge("knowledge", END)
         graph.add_edge("retrieve", "generate")
         graph.add_edge("generate", "guard")
         graph.add_conditional_edges(
@@ -79,60 +139,224 @@ class AskPipeline:
     def _trace(state: AskState, name: str) -> list[str]:
         return state.get("trace", []) + [name]
 
+    @staticmethod
+    def _span(name: str, started: float, **extra) -> dict:
+        return {"name": name, "ms": int((time.perf_counter() - started) * 1000), **extra}
+
+    @staticmethod
+    def _emit(state: AskState, event: dict) -> None:
+        sink = state.get("event_sink")
+        if sink:
+            sink(event)
+
     def _analyze(self, state: AskState) -> dict:
-        analysis = analyze_question(state["question"], self.metrics)
+        started = time.perf_counter()
+        question = state.get("resolved_question") or state["question"]
+        analysis = analyze_question(question, self.metrics, self.layer)
+        calls: list[dict] = []
+        applied = False
+        fallback = self._intent_fallback(analysis, question)
+        if fallback:
+            analysis, call, applied = fallback
+            calls = [call]
+        span = self._span(
+            "analyze",
+            started,
+            route=analysis.route,
+            reason=analysis.reason,
+            **({"fallback": True} if calls else {}),
+            **({"fallback_applied": True} if applied else {}),
+        )
+        self._emit(state, {"type": "node", "node": "analyze", "route": analysis.route})
         return {
             "route": analysis.route,
             "answer": analysis.answer,
             "analysis": analysis.as_dict(),
+            "metric_keys": analysis.metrics,
             "trace": self._trace(state, "analyze"),
+            "spans": [span],
+            "llm_calls": calls,
         }
 
+    def _intent_fallback(
+        self, analysis: Analysis, question: str
+    ) -> tuple[Analysis, dict, bool] | None:
+        """规则无法判定时，用一次轻量 LLM 分类兜底；失败则保持规则结果。"""
+        if analysis.route != "clarify" or not self.settings.enable_intent_fallback:
+            return None
+        classify = getattr(self.llm, "classify_intent", None)
+        if not callable(classify):
+            return None
+        metrics_text = "\n".join(
+            f"- {contract.key}: {contract.label} — {contract.definition}"
+            for contract in self.layer.metrics.values()
+        )
+        started = time.perf_counter()
+        try:
+            result = classify(question, metrics_text)
+        except Exception:
+            return None
+        usage = dict(getattr(self.llm, "last_usage", {}) or {})
+        call = {
+            "attempt": 0,
+            "stage": "intent",
+            **usage,
+            "cost_usd": self._cost(usage),
+            "ms": int((time.perf_counter() - started) * 1000),
+        }
+        intent = str((result or {}).get("intent", "")).lower()
+        metric = (result or {}).get("metric")
+        if intent == "definition" and metric in self.layer.metrics:
+            return (
+                Analysis(
+                    "knowledge",
+                    reason="definition_fallback",
+                    metric=metric,
+                    metrics=[metric],
+                ),
+                call,
+                True,
+            )
+        if intent in ("out_of_scope", "unsupported"):
+            return (
+                Analysis(
+                    "refuse",
+                    reason="out_of_scope",
+                    answer="我只能回答与当前数据指标相关的问题。可以问我：GMV、订单数、退款率等。",
+                ),
+                call,
+                True,
+            )
+        return analysis, call, False
+
     def _after_analyze(self, state: AskState) -> str:
-        return "retrieve" if state.get("route") == "sql" else END
+        if state.get("route") == "sql":
+            return "retrieve"
+        if state.get("route") == "knowledge":
+            return "knowledge"
+        return END
+
+    def _knowledge(self, state: AskState) -> dict:
+        started = time.perf_counter()
+        analysis = state.get("analysis", {})
+        keys = analysis.get("metrics", [])
+        if analysis.get("reason") == "metric_catalog":
+            lines = ["目前可以查询这些指标："]
+            for contract in self.layer.metrics.values():
+                lines.append(f"- {contract.label}：{contract.definition}")
+            lines.append("可以直接问数，例如：上月 GMV、本月各渠道订单数。")
+            answer = "\n".join(lines)
+        else:
+            answer = self.layer.describe(keys)
+        span = self._span("knowledge", started, metrics=keys)
+        self._emit(state, {"type": "node", "node": "knowledge"})
+        return {
+            "answer": answer,
+            "trace": self._trace(state, "knowledge"),
+            "spans": [span],
+        }
 
     def _retrieve(self, state: AskState) -> dict:
-        question = state["question"]
+        started = time.perf_counter()
+        question = state.get("resolved_question") or state["question"]
         selected = retrieve_tables(
             question,
             self.schema,
             top_k=self.settings.retrieval_top_k,
+            mode=self.settings.retrieval_mode,
         )
+        metric_keys = state.get("metric_keys", [])
+        analysis = state.get("analysis", {})
+        dimensions = analysis.get("dimensions", [])
+        time_range = analysis.get("time_range", [])
+        contract_text = self.layer.prompt_contract(metric_keys, dimensions, time_range)
+        related = [
+            key for key in self.layer.retrieve(question, k=3) if key not in metric_keys
+        ]
+        if related:
+            contract_text += "\n\n## 语义层检索命中的相关指标\n"
+            contract_text += "\n".join(
+                f"- {self.layer.metrics[key].label}（{key}）："
+                f"{self.layer.metrics[key].definition}"
+                for key in related
+            )
+        metrics_text = (
+            f"数据截止：{self.as_of}（来自 fact_orders 最大 date_id）\n\n"
+            f"{self.time_ranges_text}\n\n{contract_text}"
+        )
+
+        exemplars = []
+        if self.settings.enable_exemplars and self.settings.max_exemplars > 0:
+            exemplars = self.exemplars.search(question, k=self.settings.max_exemplars)
+        span = self._span(
+            "retrieve",
+            started,
+            tables=len(selected),
+            exemplars=[item.id for item in exemplars],
+            metric_docs=related,
+        )
+        self._emit(state, {"type": "node", "node": "retrieve", "tables": selected})
         return {
             "selected_tables": selected,
             "schema_text": format_schema(self.schema, selected),
-            "metrics_text": format_metrics(self.metrics),
+            "metrics_text": metrics_text,
+            "examples_text": format_exemplars(exemplars),
             "trace": self._trace(state, "retrieve"),
+            "spans": [span],
         }
 
     def _generate(self, state: AskState) -> dict:
         attempts = state.get("attempts", 0) + 1
         previous_sql = state.get("raw_sql") or None
         error = state.get("last_error") or None
+        started = time.perf_counter()
         try:
             raw_sql = self.llm.generate_sql(
-                state["question"],
+                state.get("resolved_question") or state["question"],
                 state["schema_text"],
                 state["metrics_text"],
                 previous_sql=previous_sql,
                 error=error,
+                examples_text=state.get("examples_text", ""),
             )
         except Exception as exc:
             message = f"LLM error: {exc}"
+            span = self._span("generate", started, attempt=attempts, error=True)
             return {
                 "attempts": attempts,
                 "raw_sql": "",
                 "last_error": message,
                 "error": message,
                 "trace": self._trace(state, "generate"),
+                "spans": [span],
             }
+        usage = dict(getattr(self.llm, "last_usage", {}) or {})
+        call = {"attempt": attempts, **usage, "cost_usd": self._cost(usage)}
+        span = self._span("generate", started, **call)
+        self._emit(state, {"type": "node", "node": "generate", "attempt": attempts})
         return {
             "attempts": attempts,
             "raw_sql": raw_sql,
             "trace": self._trace(state, "generate"),
+            "spans": [span],
+            "llm_calls": [call],
         }
 
+    def _cost(self, usage: dict) -> float:
+        if not usage:
+            return 0.0
+        return round(
+            usage.get("prompt_tokens", 0)
+            / 1_000_000
+            * self.settings.llm_price_input_per_1m
+            + usage.get("completion_tokens", 0)
+            / 1_000_000
+            * self.settings.llm_price_output_per_1m,
+            6,
+        )
+
     def _guard(self, state: AskState) -> dict:
+        started = time.perf_counter()
         raw_sql = state.get("raw_sql", "")
         if not raw_sql and state.get("error"):
             reason = state["error"]
@@ -142,6 +366,7 @@ class AskPipeline:
                 "sql": None,
                 "last_error": reason,
                 "trace": self._trace(state, "guard"),
+                "spans": [self._span("guard", started, ok=False)],
             }
 
         result = guard_sql(raw_sql, set(self.schema.keys()))
@@ -152,6 +377,24 @@ class AskPipeline:
                 "sql": None,
                 "last_error": result.reason,
                 "trace": self._trace(state, "guard"),
+                "spans": [self._span("guard", started, ok=False, reason=result.reason)],
+            }
+
+        metric_keys = state.get("metric_keys", [])
+        dimensions = state.get("analysis", {}).get("dimensions", [])
+        question = state.get("resolved_question") or state["question"]
+        issues = self.layer.check(result.sql, metric_keys, dimensions, question=question)
+        hard = [issue for issue in issues if issue.hard]
+        if hard:
+            reason = "口径校验失败：" + "；".join(issue.message for issue in hard)
+            return {
+                "guard_ok": False,
+                "guard_reason": reason,
+                "sql": None,
+                "last_error": reason,
+                "caliber_issues": [issue.as_dict() for issue in issues],
+                "trace": self._trace(state, "guard"),
+                "spans": [self._span("guard", started, ok=False, reason="caliber")],
             }
         return {
             "guard_ok": True,
@@ -159,28 +402,46 @@ class AskPipeline:
             "sql": result.sql,
             "last_error": "",
             "error": None,
+            "caliber_issues": [issue.as_dict() for issue in issues],
             "trace": self._trace(state, "guard"),
+            "spans": [self._span("guard", started, ok=True)],
         }
 
     def _execute(self, state: AskState) -> dict:
+        started = time.perf_counter()
         execution = execute_readonly(
             self.settings.db_path,
             state.get("sql") or "",
             max_rows=200,
             timeout_ms=int(self.settings.timeout_seconds * 1000),
         )
+        columns = execution.columns
+        rows = execution.rows
+        question = state.get("resolved_question") or state["question"]
+        if execution.error is None and wants_month_pivot(question):
+            columns, rows = pivot_months(columns, rows)
+        span = self._span(
+            "execute", started, rows=len(rows), error=execution.error
+        )
+        self._emit(
+            state, {"type": "node", "node": "execute", "rows": len(rows)}
+        )
         return {
-            "columns": execution.columns,
-            "rows": execution.rows,
-            "row_count": len(execution.rows),
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
             "truncated": execution.truncated,
             "error": execution.error,
             "last_error": execution.error or "",
             "trace": self._trace(state, "execute"),
+            "spans": [span],
         }
 
     def _repair(self, state: AskState) -> dict:
-        return {"trace": self._trace(state, "repair")}
+        return {
+            "trace": self._trace(state, "repair"),
+            "spans": [{"name": "repair", "ms": 0}],
+        }
 
     def _after_guard(self, state: AskState) -> str:
         if state.get("guard_ok"):
@@ -196,21 +457,38 @@ class AskPipeline:
             return "repair"
         return END
 
-    def ask(self, question: str) -> dict:
+    def _last_context(self, session_id: str | None) -> dict | None:
+        if not session_id:
+            return None
+        history = self.memory.history(session_id, limit=5)
+        for turn in reversed(history):
+            if turn["analysis"].get("metrics"):
+                return turn
+        return None
+
+    def ask(self, question: str, session_id: str | None = None, event_sink=None) -> dict:
         started = time.perf_counter()
+        resolved, inherited = resolve_followup(
+            question, self._last_context(session_id), self.layer
+        )
         result = self.graph.invoke(
             {
                 "question": question,
+                "resolved_question": resolved,
+                "session_id": session_id or "",
                 "route": "",
                 "answer": "",
                 "analysis": {},
                 "selected_tables": [],
                 "schema_text": "",
                 "metrics_text": "",
+                "examples_text": "",
+                "metric_keys": [],
                 "raw_sql": "",
                 "sql": None,
                 "guard_ok": False,
                 "guard_reason": "",
+                "caliber_issues": [],
                 "columns": [],
                 "rows": [],
                 "row_count": 0,
@@ -220,6 +498,9 @@ class AskPipeline:
                 "attempts": 0,
                 "max_attempts": self.settings.repair_max_attempts,
                 "trace": [],
+                "spans": [],
+                "llm_calls": [],
+                "event_sink": event_sink,
             }
         )
         error = result.get("error")
@@ -229,17 +510,26 @@ class AskPipeline:
         elif not error and not result.get("guard_ok"):
             error = result.get("last_error") or "query failed"
         rows = result.get("rows", [])
-        return {
+        columns = result.get("columns", [])
+        llm_calls = result.get("llm_calls", [])
+        response = {
             "question": question,
+            "resolved_question": resolved,
+            "session_id": session_id or "",
+            "inherited_context": inherited,
             "route": route,
             "answer": result.get("answer", ""),
             "analysis": result.get("analysis", {}),
+            "metric_keys": result.get("metric_keys", []),
             "selected_tables": result.get("selected_tables", []),
             "raw_sql": result.get("raw_sql", ""),
             "sql": result.get("sql"),
             "guard_ok": bool(result.get("guard_ok", False)),
             "guard_reason": result.get("guard_reason", ""),
+            "caliber_issues": result.get("caliber_issues", []),
             "columns": result.get("columns", []),
+            "column_meta": self.layer.column_meta(columns, rows),
+            "data_as_of": self.as_of,
             "rows": rows,
             "row_count": len(rows),
             "truncated": bool(result.get("truncated", False)),
@@ -247,5 +537,28 @@ class AskPipeline:
             "model": getattr(self.llm, "model", "unknown"),
             "attempts": result.get("attempts", 0),
             "trace": result.get("trace", []),
+            "spans": result.get("spans", []),
+            "usage": {
+                "prompt_tokens": sum(call.get("prompt_tokens", 0) for call in llm_calls),
+                "completion_tokens": sum(
+                    call.get("completion_tokens", 0) for call in llm_calls
+                ),
+                "calls": len(llm_calls),
+                "cost_usd": round(
+                    sum(call.get("cost_usd", 0.0) for call in llm_calls), 6
+                ),
+            },
             "error": error,
         }
+        if session_id:
+            self.memory.append(
+                session_id,
+                question,
+                resolved,
+                route,
+                response["analysis"],
+                response["sql"],
+                response["answer"],
+                response=response,
+            )
+        return response
