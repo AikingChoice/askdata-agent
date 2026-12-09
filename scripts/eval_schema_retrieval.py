@@ -53,7 +53,11 @@ def bm25_tables(question: str, schema: dict, k: int, retriever=None) -> list[str
 
 
 def bm25_fk_tables(question: str, schema: dict, k: int, retriever=None) -> list[str]:
-    return retrieve_tables(question, schema, top_k=k, retriever=retriever)
+    return retrieve_tables(question, schema, top_k=k, retriever=retriever, mode="bm25")
+
+
+def hybrid_fk_tables(question: str, schema: dict, k: int, retriever=None) -> list[str]:
+    return retrieve_tables(question, schema, top_k=k, retriever=retriever, mode="hybrid")
 
 
 def main() -> None:
@@ -66,6 +70,7 @@ def main() -> None:
         ("keyword", keyword_tables),
         ("bm25", bm25_tables),
         ("bm25_fk", bm25_fk_tables),
+        ("hybrid_fk", hybrid_fk_tables),
     ]
 
     summary = {}
@@ -87,9 +92,9 @@ def main() -> None:
     lines = [
         "# AskData D4 Schema 检索评估",
         "",
-        f"> 日期：2026-11-05",
+        f"> 日期：2026-11-06",
         f"> 问题总数：{len(records)}（有表期望 {len(with_tables)}，对抗/无表期望跳过 {skipped}）",
-        "> 方法：keyword baseline / BM25 / BM25 + 外键图",
+        "> 方法：keyword baseline / BM25 / BM25 + 外键图 / BM25+TF-IDF 向量 RRF + 外键图",
         "",
         "## 1. 汇总",
         "",
@@ -103,10 +108,10 @@ def main() -> None:
             row.append(f"{summary[name][k]['all_hit']:.1%}")
         lines.append("| " + " | ".join(row) + " |")
 
-    lines += ["", "## 2. BM25 + FK 的失败案例（k=8）", ""]
+    lines += ["", "## 2. Hybrid + FK 的失败案例（k=8）", ""]
     failures = []
     for qid, question, expected in with_tables:
-        retrieved = bm25_fk_tables(question, schema, 8, retriever)
+        retrieved = hybrid_fk_tables(question, schema, 8, retriever)
         missing = sorted(set(expected) - set(retrieved))
         if missing:
             failures.append((qid, question, expected, retrieved, missing))
@@ -123,13 +128,13 @@ def main() -> None:
                 f"{', '.join(retrieved)} | {', '.join(missing)} |"
             )
 
-    lines += ["", "## 3. 逐题结果（BM25 + FK, k=8）", ""]
+    lines += ["", "## 3. 逐题结果（Hybrid + FK, k=8）", ""]
     lines += [
         "| ID | 问题 | 期望 | 召回 | 结果 |",
         "|---|---|---|---|---|",
     ]
     for qid, question, expected in with_tables:
-        retrieved = bm25_fk_tables(question, schema, 8, retriever)
+        retrieved = hybrid_fk_tables(question, schema, 8, retriever)
         passed = set(expected).issubset(set(retrieved))
         lines.append(
             f"| {qid} | {question} | {', '.join(expected)} | "

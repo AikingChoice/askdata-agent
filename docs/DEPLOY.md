@@ -1,5 +1,8 @@
 # AskData 部署说明
 
+> 已被 [docs/DEPLOYMENT.md](DEPLOYMENT.md) 取代（v1.0 私有化试点包：账号、审计、语义层管理、非 root 容器）。
+> 以下 Render / fly.io 内容为早期公网试验记录，不再维护，且缺少认证配置，不要用于交付。
+
 > 当前状态：部署文件已准备，**尚未实际发布公网 URL**。  
 > 实际部署需要你选择平台并提供账号/凭据；不要把 `.env` 或 API key 提交到仓库。
 
@@ -14,7 +17,7 @@ python scripts/eval_semantic_routing.py
 docker compose config --quiet
 ```
 
-- 镜像构建时会自动跑 `scripts/load_db.py --fresh`，演示库随镜像生成。
+- 镜像首次启动时若没有数据库会自动灌入演示库（见 `scripts/entrypoint.sh`）；生产请挂载 `data/` 卷。
 - 数据库是只读的；平台文件系统是否持久化不影响读请求。
 - `TRACE_LOG_PATH` 默认 `data/traces.jsonl`；平台写文件失败不会影响请求。
 

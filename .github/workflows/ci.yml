@@ -31,3 +31,21 @@ jobs:
 
       - name: Evaluate schema retrieval
         run: uv run python scripts/eval_schema_retrieval.py
+
+      - name: Evaluate adversarial security
+        run: uv run python scripts/eval_adversarial.py
+
+      - name: API acceptance (mock)
+        env:
+          LLM_MODE: mock
+          ADMIN_PASSWORD: ci-admin-pass-1
+        run: |
+          uv run uvicorn app.main:app --port 8000 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/api/health && break
+            sleep 1
+          done
+          uv run python scripts/acceptance.py --base http://127.0.0.1:8000 --admin admin --password "$ADMIN_PASSWORD"
+
+      - name: Build container
+        run: docker build -t askdata:ci .

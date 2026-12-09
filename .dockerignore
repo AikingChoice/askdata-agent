@@ -11,3 +11,6 @@ eval/
 docs/
 data/*.db
 data/traces.jsonl
+data/backups/
+data/admin-initial-password.txt
+*.log

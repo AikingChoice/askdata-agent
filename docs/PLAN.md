@@ -8,6 +8,8 @@
 > 研究窗口：2026-11-05，10 分钟定向检索，6 组查询
 > 证据分级：A 一手/官方；B 公开招聘 JD；C 工程博客/二手；D 本项目判断
 
+> v3 更新（2026-11-06）：按 Upwork 公开的 Agentic Analytics JD 补齐语义层指标契约与口径校验、BM25+向量混合检索、supervisor+知识分支、多轮会话、span/token 观测、SSE、对抗评估；模型默认 Qwen `qwen3.5-omni-plus`，DeepSeek 仅作可选回退。实现对照见 [market_spec.md](market_spec.md)。
+
 ---
 
 ## 0. 摘要
@@ -623,3 +625,4 @@ Docker Compose：`app + postgres + optional redis`；数据卷持久化；`.env`
 - 2026-11-05：D9 工程化完成；Dockerfile/.dockerignore/docker-compose、README、5 问 demo；compose config 通过；Docker daemon 未启动，镜像未实际构建；`34 passed`。
 - 2026-11-05：D10 部署准备 + CI + trace 完成；render.yaml/fly.toml/.github/workflows/ci.yml/DEPLOY.md；JSONL trace 与 PII 脱敏验证；公网 URL 待平台凭据。
 - 2026-11-05：GitHub public repo `AikingChoice/askdata-agent` 已推送；CI 首轮通过；README 加 CI badge 与 Render 一键部署入口；实际公网 URL 待 Render 登录并填 secret。
+- 2026-11-06：v3 完成；语义层口径校验、混合检索、多轮、SSE、span/token、对抗评估；模型切到 Qwen `qwen3.5-omni-plus`；40 条评估路由/Valid SQL/EX/拒答均 100%，平均 1.4s，p95 2.6s；`69 passed`。

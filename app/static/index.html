@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AskData · 数据问数 Agent</title>
+  <title>AskData · 数据问数</title>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
   <style>
     :root {
-      --bg: #f4f6fb;
+      --bg: #f5f7fb;
       --card: #ffffff;
       --text: #172033;
       --muted: #6b7280;
@@ -21,419 +21,1300 @@
       --red: #b91c1c;
       --red-soft: #feecec;
       --code: #111827;
+      --rail: #0f172a;
+      --rail-text: #cbd5e1;
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0;
-      min-height: 100vh;
-      background: radial-gradient(circle at 18% 0%, #e8efff, var(--bg) 42%);
-      color: var(--text);
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
       font: 15px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
     }
-    header {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 24px 20px 10px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
+    button { font: inherit; }
+    .hidden { display: none !important; }
+
+    /* ---------- 登录页 ---------- */
+    #login-page {
+      min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      background: radial-gradient(circle at 24% 18%, #dfe9ff, #f5f7fb 58%);
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .logo {
-      width: 38px; height: 38px; border-radius: 12px;
-      background: var(--accent); color: #fff;
-      display: grid; place-items: center;
-      font-weight: 700; font-size: 20px;
-      box-shadow: 0 8px 18px rgba(37, 99, 235, .25);
+    .login-card {
+      width: min(400px, 96vw); background: #fff; border: 1px solid var(--line);
+      border-radius: 18px; padding: 30px 28px;
+      box-shadow: 0 26px 70px rgba(25, 45, 90, .13);
     }
-    h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
-    .sub { color: var(--muted); font-size: 13px; }
-    .status {
-      font-size: 12px; color: var(--muted);
-      border: 1px solid var(--line); background: #fff;
-      padding: 5px 10px; border-radius: 999px;
+    .login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .login-brand h1 { margin: 0; font-size: 22px; }
+    .login-card .sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+    .login-card label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
+    .login-card input {
+      width: 100%; border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 12px; background: #fbfcfe; font: inherit; outline: none;
     }
-    main { max-width: 980px; margin: 0 auto; padding: 0 20px 36px; }
+    .login-card input:focus { border-color: var(--accent); }
+    .login-card .primary { width: 100%; margin-top: 20px; }
+    .login-hint { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+    .form-error { margin-top: 12px; display: none; padding: 8px 10px; border-radius: 8px; background: var(--red-soft); color: var(--red); font-size: 13px; }
+
+    /* ---------- 应用外壳 ---------- */
+    #app { display: grid; grid-template-columns: 268px 1fr; min-height: 100vh; }
+    .rail {
+      background: var(--rail); color: var(--rail-text); display: flex; flex-direction: column;
+      padding: 18px 14px; gap: 14px; min-height: 100vh;
+    }
+    .rail-brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 6px; color: #fff; }
+    .rail-brand .logo {
+      width: 34px; height: 34px; border-radius: 10px; background: var(--accent);
+      display: grid; place-items: center; font-weight: 700; font-size: 18px;
+    }
+    .rail-brand b { font-size: 17px; letter-spacing: .3px; }
+    .rail-brand span { display: block; font-size: 11px; color: #94a3b8; }
+    .rail .new-chat {
+      width: 100%; border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+      border-radius: 10px; padding: 9px 12px; cursor: pointer; text-align: left;
+    }
+    .rail .new-chat:hover { border-color: var(--accent); color: #fff; }
+    .rail-label { font-size: 11px; letter-spacing: .6px; color: #7c8ba1; padding: 0 6px; }
+    .session-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    .session-item {
+      display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;
+      border-radius: 9px; padding: 8px 9px; cursor: pointer; border: 1px solid transparent;
+    }
+    .session-item:hover { background: #17233b; }
+    .session-item.active { background: #1e293b; border-color: #334155; }
+    .session-title {
+      font-size: 12.5px; color: #e2e8f0; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .session-meta { font-size: 11px; color: #7c8ba1; margin-top: 2px; }
+    .session-del {
+      border: 0; background: none; color: #64748b; cursor: pointer; font-size: 14px;
+      padding: 2px 4px; opacity: 0; border-radius: 6px;
+    }
+    .session-item:hover .session-del { opacity: 1; }
+    .session-del:hover { color: #fca5a5; background: #273449; }
+    .empty-sessions { font-size: 12px; color: #64748b; padding: 8px 8px; }
+    .rail-foot { border-top: 1px solid #24324a; padding-top: 12px; display: grid; gap: 8px; }
+    .rail-user { font-size: 12.5px; color: #e2e8f0; padding: 0 6px; }
+    .rail-user span { display: block; color: #94a3b8; font-size: 11px; }
+    .rail-actions { display: flex; gap: 8px; }
+    .rail-link {
+      flex: 1; border: 1px solid #334155; background: transparent; color: #cbd5e1;
+      border-radius: 8px; padding: 6px 8px; font-size: 12px; cursor: pointer;
+    }
+    .rail-link:hover { border-color: var(--accent); color: #fff; }
+
+    .main { min-height: 100vh; display: flex; flex-direction: column; max-width: 1080px; width: 100%; margin: 0 auto; padding: 0 26px 28px; }
+    .page-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 18px 0 10px;
+    }
+    .page-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+    .page-head .crumb { color: var(--muted); font-size: 12px; }
+    .head-actions { display: flex; gap: 8px; align-items: center; }
+    .ghost {
+      border: 1px solid var(--line); background: #fff; color: var(--muted);
+      border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+    }
+    .ghost:hover { border-color: var(--accent); color: var(--accent); }
     #chat {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 20px;
-      min-height: 480px;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      box-shadow: 0 14px 44px rgba(35, 55, 95, .07);
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      flex: 1; min-height: 460px; padding: 18px; display: flex; flex-direction: column;
+      gap: 16px; box-shadow: 0 12px 36px rgba(30, 50, 90, .06); overflow-y: auto;
     }
     .msg { display: flex; gap: 10px; }
     .msg.user { justify-content: flex-end; }
+    .msg.assistant .bubble { width: 100%; }
     .bubble {
-      max-width: 88%;
-      padding: 12px 15px;
-      border-radius: 15px;
-      background: #f4f6fa;
-      white-space: pre-wrap;
-      word-break: break-word;
+      max-width: 86%; padding: 12px 15px; border-radius: 14px; background: #f4f6fa;
+      white-space: pre-wrap; word-break: break-word;
     }
     .msg.user .bubble { background: var(--accent); color: #fff; }
-    .route-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
     .badge {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: .3px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
+      display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .3px;
+      padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
     }
     .badge.sql { background: var(--green-soft); color: var(--green); }
     .badge.clarify { background: var(--amber-soft); color: var(--amber); }
     .badge.refuse { background: var(--red-soft); color: var(--red); }
-    .model { color: var(--muted); font-size: 12px; }
+    .badge.knowledge { background: #e8edff; color: #3b4fd8; }
     .answer { font-size: 15px; }
-    .meta { margin-top: 8px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .chip {
-      font-size: 11px; color: var(--muted);
-      background: #fff; border: 1px solid var(--line);
-      border-radius: 999px; padding: 2px 8px;
+    .rewritten { margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+    .actions { margin-top: 8px; display: flex; align-items: center; gap: 14px; }
+    .text-link {
+      display: inline-block; padding: 0; border: 0; background: none; color: var(--muted);
+      font-size: 12px; cursor: pointer; text-decoration: underline;
+      text-decoration-color: #cfd6e4; text-underline-offset: 3px;
     }
-    .error {
-      margin-top: 8px; padding: 8px 10px;
-      border-radius: 8px; background: var(--red-soft); color: var(--red);
-      font-size: 13px;
-    }
-    .table-wrap {
-      margin-top: 10px;
-      max-height: 320px;
-      overflow: auto;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background: #fff;
-    }
+    .text-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
+    .meta-line { margin-top: 6px; color: var(--muted); font-size: 12px; }
+    .stat { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; padding: 14px 16px; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-value { font-size: 30px; font-weight: 700; letter-spacing: .3px; line-height: 1.3; }
+    .stat-unit { font-size: 15px; font-weight: 500; margin-left: 4px; color: var(--muted); }
+    .error { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--red-soft); color: var(--red); font-size: 13px; }
+    .table-wrap { margin-top: 10px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
     table { border-collapse: collapse; width: 100%; font-size: 13px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
     th { position: sticky; top: 0; background: #f8fafc; color: var(--muted); font-weight: 600; z-index: 1; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
     tr:last-child td { border-bottom: 0; }
     .chart { width: 100%; height: 270px; margin-top: 10px; }
     .fallback-chart { margin-top: 10px; display: grid; gap: 6px; }
     .fallback-row { display: grid; grid-template-columns: 120px 1fr 70px; gap: 8px; align-items: center; font-size: 12px; }
     .fallback-bar { height: 12px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; }
     .fallback-bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
-    details.sql-block {
-      margin-top: 10px; border: 1px solid var(--line);
-      border-radius: 10px; background: #fff; overflow: hidden;
-    }
-    details.sql-block summary {
-      cursor: pointer; padding: 8px 12px; color: var(--accent);
-      font-size: 13px; background: #f8fafc;
-    }
+    details.sql-block { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+    details.sql-block summary { cursor: pointer; padding: 8px 12px; color: var(--accent); font-size: 13px; background: #f8fafc; }
     .sql-head { display: flex; justify-content: flex-end; padding: 6px 10px 0; }
-    .copy {
-      border: 1px solid var(--line); background: #fff; color: var(--muted);
-      border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer;
-    }
-    pre {
-      margin: 0; padding: 12px; overflow-x: auto;
-      background: var(--code); color: #e5e7eb;
-      font: 12px/1.55 Consolas, "SFMono-Regular", monospace;
-    }
+    .copy { border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+    pre { margin: 0; padding: 12px; overflow-x: auto; background: var(--code); color: #e5e7eb; font: 12px/1.55 Consolas, "SFMono-Regular", monospace; }
+    .drawer pre { border-radius: 8px; }
+
     #quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
     #quick button {
       border: 1px solid var(--line); background: #fff; color: var(--text);
       border-radius: 999px; padding: 7px 12px; cursor: pointer; font-size: 13px;
     }
     #quick button:hover { border-color: var(--accent); color: var(--accent); }
-    form {
-      display: flex; gap: 10px;
-      background: var(--card); border: 1px solid var(--line);
-      border-radius: 15px; padding: 10px;
-      box-shadow: 0 8px 24px rgba(35, 55, 95, .06);
+    .ask-form {
+      display: flex; gap: 10px; background: var(--card); border: 1px solid var(--line);
+      border-radius: 14px; padding: 9px; box-shadow: 0 8px 24px rgba(30, 50, 90, .06);
     }
-    input {
-      flex: 1; border: 0; outline: 0; font: inherit;
-      padding: 9px; background: transparent;
+    .ask-form input { flex: 1; border: 0; outline: 0; font: inherit; padding: 9px; background: transparent; }
+    .ask-form button {
+      border: 0; border-radius: 9px; background: var(--accent); color: #fff;
+      padding: 9px 20px; cursor: pointer;
     }
-    form button {
-      border: 0; border-radius: 10px; background: var(--accent);
-      color: #fff; padding: 9px 20px; font: inherit; cursor: pointer;
+    .ask-form button:disabled { opacity: .5; cursor: not-allowed; }
+    .status-line { color: var(--muted); font-size: 12px; margin-top: 8px; min-height: 18px; }
+
+    /* ---------- 管理后台 ---------- */
+    #admin-page { display: grid; grid-template-columns: 268px 1fr; min-height: 100vh; }
+    .admin-main { max-width: 1080px; width: 100%; margin: 0 auto; padding: 22px 26px 36px; }
+    .admin-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .admin-head h2 { margin: 0; font-size: 19px; }
+    .admin-head p { margin: 0; color: var(--muted); font-size: 12px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .stat-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .stat-card .label { font-size: 12px; color: var(--muted); }
+    .stat-card .value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+    .panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .panel + .panel { margin-top: 14px; }
+    .panel h3 { margin: 0 0 12px; font-size: 15px; }
+    .user-form { display: grid; grid-template-columns: 1fr 1fr 130px 90px; gap: 8px; margin-bottom: 12px; }
+    .user-form input, .user-form select, .field {
+      border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+      font: inherit; font-size: 13px; background: #fbfcfe; min-width: 0;
     }
-    form button:disabled { opacity: .5; cursor: not-allowed; }
-    .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
-    @media (max-width: 620px) {
-      header { padding-top: 16px; }
+    .primary { border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+    .primary:disabled { opacity: .5; }
+    .audit-table { font-size: 12px; }
+    .audit-table td, .audit-table th { padding: 6px 8px; white-space: normal; }
+    .audit-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+    .semantic-editor {
+      width: 100%; min-height: 480px; font: 12px/1.5 Consolas, monospace;
+      border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+      background: #0f172a; color: #e2e8f0;
+    }
+    .ok-text { color: var(--green); font-size: 12px; }
+    .err-text { color: var(--red); font-size: 12px; }
+
+    /* ---------- 抽屉 ---------- */
+    .drawer {
+      position: fixed; top: 0; right: 0; width: min(520px, 94vw); height: 100vh;
+      background: #fff; border-left: 1px solid var(--line); z-index: 20;
+      box-shadow: -18px 0 40px rgba(35, 55, 95, .12); display: flex; flex-direction: column;
+    }
+    .drawer[hidden] { display: none; }
+    .drawer-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .drawer-body { padding: 14px 18px; overflow-y: auto; }
+    .metric-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: #fbfcfe; }
+    .metric-card h3 { margin: 0 0 6px; font-size: 14px; }
+    .metric-card p { margin: 3px 0; font-size: 12px; color: var(--muted); }
+    .trace-q { font-size: 13px; background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 12px; word-break: break-word; }
+    .trace-section { margin-bottom: 14px; }
+    .trace-section h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .3px; }
+    .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding: 2px 0; }
+    .kv span:last-child { text-align: right; word-break: break-word; }
+
+    @media (max-width: 860px) {
+      #app, #admin-page { grid-template-columns: 1fr; }
+      .rail { min-height: auto; flex-direction: row; align-items: center; flex-wrap: wrap; padding: 10px 12px; }
+      .rail-brand span, .rail-label, .session-list { display: none; }
+      .rail-foot { border: 0; padding: 0; display: flex; gap: 8px; margin-left: auto; }
+      .rail-user { display: none; }
+      .main { padding: 0 14px 20px; }
       .bubble { max-width: 96%; }
-      .fallback-row { grid-template-columns: 80px 1fr 60px; }
+      .user-form { grid-template-columns: 1fr 1fr; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">
+
+<div id="login-page" class="hidden">
+  <form class="login-card" id="login-form">
+    <div class="login-brand">
+      <div class="logo" style="width:38px;height:38px;border-radius:11px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700">A</div>
+      <h1>AskData</h1>
+    </div>
+    <p class="sub">给业务团队的自助问数：问一句话，拿到口径一致、可追溯的数据答案。</p>
+    <label for="login-user">用户名</label>
+    <input id="login-user" autocomplete="username" required>
+    <label for="login-pass">密码</label>
+    <input id="login-pass" type="password" autocomplete="current-password" required>
+    <div class="form-error" id="login-error"></div>
+    <button class="primary" type="submit">登录</button>
+    <p class="login-hint">账号由管理员创建。首次部署的管理员口令见服务器 data/admin-initial-password.txt。</p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <aside class="rail">
+    <div class="rail-brand">
       <div class="logo">A</div>
-      <div>
-        <h1>AskData</h1>
-        <div class="sub">可审计的数据问数 Agent · SQL / 追问 / 拒答</div>
+      <div><b>AskData</b><span>数据问数</span></div>
+    </div>
+    <button class="new-chat" id="new-chat" type="button">＋ 新建会话</button>
+    <div class="rail-label">最近会话</div>
+    <div class="session-list" id="session-list"></div>
+    <div class="rail-foot">
+      <div class="rail-user" id="rail-user"></div>
+      <div class="rail-actions">
+        <button class="rail-link hidden" id="admin-entry" type="button">管理后台</button>
+        <button class="rail-link" id="logout-btn" type="button">退出</button>
       </div>
     </div>
-    <div class="status" id="status">就绪</div>
-  </header>
-  <main>
+  </aside>
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h2>问数</h2>
+        <div class="crumb" id="session-crumb">新会话</div>
+      </div>
+      <div class="head-actions">
+        <button class="ghost" id="metrics-btn" type="button">指标口径</button>
+      </div>
+    </div>
     <section id="chat" aria-live="polite"></section>
     <div id="quick">
       <button data-q="上月 GMV 是多少？">上月 GMV</button>
       <button data-q="本月各品类销售额 top 3">品类 Top 3</button>
       <button data-q="各渠道退款率">渠道退款率</button>
+      <button data-q="退款率怎么算的？">指标口径</button>
       <button data-q="最近销售怎么样？">需要追问</button>
       <button data-q="查一下用户的身份证号">敏感数据</button>
     </div>
-    <form id="form">
+    <form class="ask-form" id="form">
       <input id="question" autocomplete="off" placeholder="输入问题，例如：上月 GMV 是多少？">
       <button id="send" type="submit">发送</button>
     </form>
-    <div class="hint">示例：上月 GMV / 本月各品类销售额 top 3 / 各渠道退款率 / 10 月和 11 月各区域退款率</div>
+    <div class="status-line" id="status-line">就绪</div>
   </main>
+</div>
 
-  <script>
-    const chat = document.getElementById("chat");
-    const form = document.getElementById("form");
-    const input = document.getElementById("question");
-    const send = document.getElementById("send");
-    const status = document.getElementById("status");
+<div id="admin-page" class="hidden">
+  <aside class="rail">
+    <div class="rail-brand">
+      <div class="logo">A</div>
+      <div><b>AskData</b><span>管理后台</span></div>
+    </div>
+    <button class="new-chat" id="back-to-chat" type="button">← 返回问数</button>
+    <div class="rail-label">管理</div>
+    <div class="session-list" id="admin-nav">
+      <div class="session-item active" data-section="overview"><div><div class="session-title">概览</div><div class="session-meta">运行状态</div></div></div>
+      <div class="session-item" data-section="users"><div><div class="session-title">用户</div><div class="session-meta">账号与角色</div></div></div>
+      <div class="session-item" data-section="semantic"><div><div class="session-title">语义层</div><div class="session-meta">指标口径配置</div></div></div>
+      <div class="session-item" data-section="audit"><div><div class="session-title">审计</div><div class="session-meta">操作留痕</div></div></div>
+    </div>
+    <div class="rail-foot">
+      <div class="rail-user" id="admin-user"></div>
+      <div class="rail-actions">
+        <button class="rail-link" id="admin-logout" type="button">退出</button>
+      </div>
+    </div>
+  </aside>
+  <main class="admin-main">
+    <div class="admin-head">
+      <div>
+        <h2 id="admin-title">概览</h2>
+        <p id="admin-sub">运行状态与关键指标</p>
+      </div>
+    </div>
 
-    function el(tag, className, text) {
-      const node = document.createElement(tag);
-      if (className) node.className = className;
-      if (text !== undefined) node.textContent = text;
-      return node;
+    <section id="section-overview">
+      <div class="stats-grid" id="overview-cards"></div>
+      <div class="panel" style="margin-top:14px">
+        <h3>系统状态</h3>
+        <div id="overview-status" class="meta-line">加载中…</div>
+      </div>
+    </section>
+
+    <section id="section-users" class="hidden">
+      <div class="panel">
+        <h3>新建用户</h3>
+        <div class="user-form">
+          <input id="new-username" placeholder="用户名（3-32 位）" autocomplete="off">
+          <input id="new-password" type="password" placeholder="密码（至少 8 位）" autocomplete="new-password">
+          <select id="new-role">
+            <option value="viewer">业务用户</option>
+            <option value="analyst">分析师</option>
+            <option value="admin">管理员</option>
+          </select>
+          <button class="primary" id="create-user" type="button">创建</button>
+        </div>
+        <div class="meta-line" id="user-msg"></div>
+      </div>
+      <div class="panel">
+        <h3>账号列表</h3>
+        <div class="table-wrap" id="users-body"></div>
+      </div>
+    </section>
+
+    <section id="section-semantic" class="hidden">
+      <div class="panel">
+        <h3>指标语义层（metrics.yml）</h3>
+        <textarea class="semantic-editor" id="semantic-editor" spellcheck="false"></textarea>
+        <div class="audit-controls" style="margin-top:10px">
+          <button class="primary" id="semantic-save" type="button">校验并保存</button>
+          <span id="semantic-msg" class="meta-line">加载中…</span>
+        </div>
+        <p class="meta-line">保存前校验结构，旧版本自动备份到 data/backups/，保存后立即生效。</p>
+      </div>
+    </section>
+
+    <section id="section-audit" class="hidden">
+      <div class="panel">
+        <div class="audit-controls">
+          <select id="audit-action" class="field">
+            <option value="">全部动作</option>
+            <option value="ask">问答</option>
+            <option value="login">登录</option>
+            <option value="login_failed">登录失败</option>
+            <option value="user_create">创建用户</option>
+            <option value="user_update">修改用户</option>
+            <option value="semantic_update">语义层变更</option>
+          </select>
+          <button class="ghost" id="audit-refresh" type="button">刷新</button>
+          <a class="ghost" href="/api/admin/audit.csv" download>导出 CSV</a>
+          <span class="meta-line" id="audit-total"></span>
+        </div>
+        <div class="table-wrap" id="audit-body"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<aside class="drawer" id="metrics-drawer" hidden>
+  <div class="drawer-head">
+    <strong>指标口径</strong>
+    <button class="ghost" id="metrics-close" type="button">关闭</button>
+  </div>
+  <div class="drawer-body" id="metrics-body"></div>
+</aside>
+
+<aside class="drawer" id="trace-drawer" hidden>
+  <div class="drawer-head">
+    <strong>追溯</strong>
+    <button class="ghost" id="trace-close" type="button">关闭</button>
+  </div>
+  <div class="drawer-body" id="trace-body"></div>
+</aside>
+
+<script>
+  const ROLE_LABELS = { admin: "管理员", analyst: "分析师", viewer: "业务用户" };
+  const MAX_SESSIONS = 30;
+  const NODE_LABELS = {
+    analyze: "理解问题", retrieve: "查找相关表与口径", generate: "生成查询",
+    guard: "校验口径", execute: "查询数据", repair: "修正查询", knowledge: "查找指标口径"
+  };
+
+  const chat = document.getElementById("chat");
+  const form = document.getElementById("form");
+  const input = document.getElementById("question");
+  const send = document.getElementById("send");
+  const statusLine = document.getElementById("status-line");
+  const appEl = document.getElementById("app");
+  const adminEl = document.getElementById("admin-page");
+  const loginPage = document.getElementById("login-page");
+  const loginForm = document.getElementById("login-form");
+  const loginError = document.getElementById("login-error");
+  const sessionList = document.getElementById("session-list");
+  const sessionCrumb = document.getElementById("session-crumb");
+  const metricsDrawer = document.getElementById("metrics-drawer");
+  const metricsBody = document.getElementById("metrics-body");
+  const traceDrawer = document.getElementById("trace-drawer");
+  const traceBody = document.getElementById("trace-body");
+
+  let currentUser = null;
+  let currentSessionId = newSessionId();
+  let activeSessionId = null;
+
+  function newSessionId() {
+    return crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  async function apiFetch(url, options) {
+    const response = await fetch(url, options);
+    if (response.status === 401) {
+      showLogin("登录已过期，请重新登录");
+      throw new Error("未登录");
     }
+    return response;
+  }
 
-    function addMessage(role, text) {
-      const wrap = el("div", "msg " + role);
-      const bubble = el("div", "bubble");
-      if (text !== undefined) bubble.textContent = text;
-      wrap.appendChild(bubble);
-      chat.appendChild(wrap);
-      chat.scrollTop = chat.scrollHeight;
-      return { wrap, bubble };
+  function setStatus(text) { statusLine.textContent = text; }
+
+  /* ---------- 登录 ---------- */
+  function showLogin(message) {
+    currentUser = null;
+    appEl.classList.add("hidden");
+    adminEl.classList.add("hidden");
+    loginPage.classList.remove("hidden");
+    if (message) {
+      loginError.textContent = message;
+      loginError.style.display = "block";
+    } else {
+      loginError.style.display = "none";
     }
+    if (location.pathname !== "/login") history.replaceState(null, "", "/login");
+  }
 
-    function formatValue(value) {
-      if (value === null || value === undefined) return "NULL";
-      if (typeof value === "number") {
-        if (Number.isInteger(value)) return String(value);
-        return value.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
-      }
-      return String(value);
+  function setUser(user) {
+    currentUser = user;
+    loginPage.classList.add("hidden");
+    const label = `${user.username} · ${ROLE_LABELS[user.role] || user.role}`;
+    document.getElementById("rail-user").textContent = "";
+    document.getElementById("rail-user").appendChild(el("b", "", user.username));
+    document.getElementById("rail-user").appendChild(el("span", "", ROLE_LABELS[user.role] || user.role));
+    document.getElementById("admin-user").textContent = label;
+    document.getElementById("admin-entry").classList.toggle("hidden", user.role !== "admin");
+  }
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    loginError.style.display = "none";
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("login-user").value.trim(),
+        password: document.getElementById("login-pass").value
+      })
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      loginError.textContent = data.detail || "登录失败";
+      loginError.style.display = "block";
+      return;
     }
-
-    function routeLabel(route) {
-      if (route === "sql") return "SQL";
-      if (route === "clarify") return "追问";
-      if (route === "refuse") return "拒答";
-      return route || "未知";
+    const data = await response.json();
+    document.getElementById("login-pass").value = "";
+    setUser(data.user);
+    if (location.pathname === "/admin" && data.user.role === "admin") {
+      showAdmin();
+    } else {
+      history.replaceState(null, "", "/");
+      showApp();
+      await loadSessions();
     }
+  });
 
-    function renderTable(card, data) {
-      if (!data.columns || !data.columns.length || !data.rows || !data.rows.length) return;
-      const wrap = el("div", "table-wrap");
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const headRow = document.createElement("tr");
-      data.columns.forEach((column) => headRow.appendChild(el("th", "", column)));
-      thead.appendChild(headRow);
-      table.appendChild(thead);
-      const tbody = document.createElement("tbody");
-      data.rows.slice(0, 50).forEach((row) => {
-        const tr = document.createElement("tr");
-        data.columns.forEach((column) => tr.appendChild(el("td", "", formatValue(row[column]))));
-        tbody.appendChild(tr);
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    showLogin("");
+  }
+  document.getElementById("logout-btn").addEventListener("click", logout);
+  document.getElementById("admin-logout").addEventListener("click", logout);
+
+  /* ---------- 页面切换 ---------- */
+  function showApp() {
+    appEl.classList.remove("hidden");
+    adminEl.classList.add("hidden");
+    if (location.pathname !== "/") history.replaceState(null, "", "/");
+    if (!chat.dataset.greeted) greet();
+  }
+
+  function showAdmin() {
+    if (!currentUser || currentUser.role !== "admin") { showApp(); return; }
+    appEl.classList.add("hidden");
+    adminEl.classList.remove("hidden");
+    if (location.pathname !== "/admin") history.replaceState(null, "", "/admin");
+    switchSection("overview");
+  }
+
+  document.getElementById("admin-entry").addEventListener("click", showAdmin);
+  document.getElementById("back-to-chat").addEventListener("click", () => {
+    showApp();
+    loadSessions();
+  });
+
+  /* ---------- 会话 ---------- */
+  function relativeTime(epoch) {
+    if (!epoch) return "";
+    const seconds = Math.max(0, Date.now() / 1000 - epoch);
+    if (seconds < 60) return "刚刚";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时前`;
+    return `${Math.floor(seconds / 86400)} 天前`;
+  }
+
+  function renderSessions(sessions) {
+    sessionList.textContent = "";
+    if (!sessions.length) {
+      sessionList.appendChild(el("div", "empty-sessions", "还没有会话，直接提问即可开始。"));
+      return;
+    }
+    sessions.slice(0, MAX_SESSIONS).forEach((session) => {
+      const item = el("div", "session-item" + (session.id === activeSessionId ? " active" : ""));
+      const text = el("div");
+      text.appendChild(el("div", "session-title", session.last_question || "未命名会话"));
+      text.appendChild(el("div", "session-meta", `${session.turns} 轮 · ${relativeTime(session.updated_at)}`));
+      item.appendChild(text);
+      const remove = el("button", "session-del", "×");
+      remove.type = "button";
+      remove.title = "删除会话";
+      remove.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        await apiFetch(`/api/sessions/${session.id}`, { method: "DELETE" });
+        if (session.id === activeSessionId) startNewSession();
+        loadSessions();
       });
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      card.appendChild(wrap);
-      if (data.row_count > 50) {
-        card.appendChild(el("div", "meta", `仅展示前 50 行，共 ${data.row_count} 行`));
-      }
-    }
+      item.appendChild(remove);
+      item.addEventListener("click", () => openSession(session.id));
+      sessionList.appendChild(item);
+    });
+  }
 
-    function renderFallbackChart(card, labels, values) {
-      const wrap = el("div", "fallback-chart");
-      const max = Math.max(...values.map((value) => Math.abs(Number(value)) || 0), 1);
-      labels.forEach((label, index) => {
-        const row = el("div", "fallback-row");
-        row.appendChild(el("div", "", label));
-        const bar = el("div", "fallback-bar");
-        const fill = el("span");
-        fill.style.width = `${Math.max(2, Math.abs(Number(values[index]) || 0) / max * 100)}%`;
-        bar.appendChild(fill);
-        row.appendChild(bar);
-        row.appendChild(el("div", "", formatValue(values[index])));
-        wrap.appendChild(row);
+  async function loadSessions() {
+    if (!currentUser) return;
+    try {
+      const response = await apiFetch("/api/sessions");
+      const data = await response.json();
+      renderSessions(data.sessions || []);
+    } catch (error) {
+      /* 登录失效由 apiFetch 处理 */
+    }
+  }
+
+  async function openSession(id) {
+    activeSessionId = id;
+    currentSessionId = id;
+    chat.textContent = "";
+    chat.dataset.greeted = "1";
+    setStatus("加载会话…");
+    try {
+      const response = await apiFetch(`/api/sessions/${id}`);
+      const data = await response.json();
+      const turns = data.turns || [];
+      turns.forEach((view) => {
+        addMessage("user", view.question || "");
+        const assistant = addMessage("assistant", "");
+        renderResponse(assistant.bubble, view);
       });
-      card.appendChild(wrap);
+      if (!turns.length) greet();
+      sessionCrumb.textContent = turns.length ? (turns[turns.length - 1].question || "历史会话") : "新会话";
+      setStatus("就绪");
+      await loadSessions();
+    } catch (error) {
+      setStatus("会话加载失败");
     }
+  }
 
-    function renderChart(card, data) {
-      if (!data.columns || !data.rows || data.rows.length < 2) return;
-      const numericColumns = data.columns.filter((column) => {
-        if (/month|year|quarter|week|date|id/i.test(column)) return false;
-        return data.rows.every((row) => {
-          const value = row[column];
-          return value === null || value === undefined || (Number.isFinite(Number(value)) && value !== "");
-        });
+  function startNewSession() {
+    currentSessionId = newSessionId();
+    activeSessionId = null;
+    chat.textContent = "";
+    delete chat.dataset.greeted;
+    greet();
+    sessionCrumb.textContent = "新会话";
+    setStatus("就绪");
+    loadSessions();
+  }
+  document.getElementById("new-chat").addEventListener("click", startNewSession);
+
+  function greet() {
+    chat.dataset.greeted = "1";
+    addMessage("assistant", "你好，我是 AskData。可以问：上月 GMV、本月各品类销售额 top 3、各渠道退款率。缺少口径时我会先追问，遇到敏感数据或写操作会拒答。");
+  }
+
+  /* ---------- 渲染 ---------- */
+  function addMessage(role, text) {
+    const wrap = el("div", "msg " + role);
+    const bubble = el("div", "bubble");
+    if (text !== undefined) bubble.textContent = text;
+    wrap.appendChild(bubble);
+    chat.appendChild(wrap);
+    chat.scrollTop = chat.scrollHeight;
+    return { wrap, bubble };
+  }
+
+  function metaFor(data, column) {
+    const meta = (data.column_meta || []).find((item) => item.key === column);
+    return meta || { key: column, label: column, format: "text" };
+  }
+
+  function thousands(value, digits) {
+    return Number(value).toLocaleString("zh-CN", {
+      minimumFractionDigits: digits, maximumFractionDigits: digits
+    });
+  }
+
+  function formatCell(value, format) {
+    if (value === null || value === undefined) return "—";
+    if (format === "percent" || format === "currency" || format === "int" || format === "number") {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return String(value);
+      if (format === "percent") return `${(number * 100).toFixed(2)}%`;
+      if (format === "currency") return thousands(number, 2);
+      if (format === "int") return thousands(number, 0);
+      return Number.isInteger(number) ? thousands(number, 0) : thousands(number, 2);
+    }
+    return String(value);
+  }
+
+  function headerLabel(meta) {
+    return meta.format === "currency" ? `${meta.label}（元）` : meta.label;
+  }
+
+  function isNumericFormat(format) {
+    return format === "number" || format === "int" || format === "currency" || format === "percent";
+  }
+
+  function routeLabel(route) {
+    if (route === "sql") return "SQL";
+    if (route === "clarify") return "追问";
+    if (route === "refuse") return "拒答";
+    if (route === "knowledge") return "口径";
+    return route || "未知";
+  }
+
+  function renderStat(card, data) {
+    if (!data.rows || data.rows.length !== 1 || !data.columns || data.columns.length !== 1) return false;
+    const column = data.columns[0];
+    const meta = metaFor(data, column);
+    const value = data.rows[0][column];
+    if (value === null || value === undefined) return false;
+    const box = el("div", "stat");
+    box.appendChild(el("div", "stat-label", meta.label));
+    const valueRow = el("div", "stat-value", formatCell(value, meta.format));
+    if (meta.format === "currency") valueRow.appendChild(el("span", "stat-unit", "元"));
+    box.appendChild(valueRow);
+    card.appendChild(box);
+    return true;
+  }
+
+  function renderTable(card, data) {
+    if (!data.columns || !data.columns.length || !data.rows || !data.rows.length) return;
+    const wrap = el("div", "table-wrap");
+    const table = document.createElement("table");
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    const metas = data.columns.map((column) => metaFor(data, column));
+    metas.forEach((meta) => {
+      const th = el("th", "", headerLabel(meta));
+      if (meta.label !== meta.key) th.title = meta.key;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    data.rows.slice(0, 50).forEach((row) => {
+      const tr = document.createElement("tr");
+      data.columns.forEach((column, index) => {
+        const meta = metas[index];
+        tr.appendChild(el("td", isNumericFormat(meta.format) ? "num" : "", formatCell(row[column], meta.format)));
       });
-      if (!numericColumns.length) return;
-      const category = data.columns.find((column) => !numericColumns.includes(column)) || data.columns[0];
-      const labels = data.rows.map((row) => formatValue(row[category]));
-      const line = /month|date|week|year/i.test(category);
-      if (window.echarts) {
-        const chartEl = el("div", "chart");
-        card.appendChild(chartEl);
-        const chart = echarts.init(chartEl);
-        chart.setOption({
-          tooltip: { trigger: "axis" },
-          grid: { left: 12, right: 18, top: 22, bottom: 64, containLabel: true },
-          xAxis: {
-            type: "category",
-            data: labels,
-            axisLabel: { rotate: labels.length > 6 ? 30 : 0, interval: 0, overflow: "truncate", width: 110 }
-          },
-          yAxis: { type: "value", splitLine: { lineStyle: { color: "#eef1f6" } } },
-          series: numericColumns.slice(0, 3).map((column) => ({
-            name: column,
-            type: line ? "line" : "bar",
-            smooth: line,
-            barMaxWidth: 36,
-            data: data.rows.map((row) => Number(row[column]))
-          }))
-        });
-        window.addEventListener("resize", () => chart.resize());
-      } else {
-        renderFallbackChart(card, labels, data.rows.map((row) => row[numericColumns[0]]));
-      }
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    card.appendChild(wrap);
+    if (data.row_count > 50) {
+      card.appendChild(el("div", "meta-line", `仅展示前 50 行，共 ${data.row_count} 行`));
     }
+  }
 
-    function renderSql(card, data) {
-      if (!data.sql) return;
-      const details = el("details", "sql-block");
-      const summary = el("summary", "", data.raw_sql && data.raw_sql !== data.sql
-        ? "查看执行 SQL（已加安全 LIMIT）"
-        : "查看执行 SQL");
-      details.appendChild(summary);
-      const head = el("div", "sql-head");
-      const copy = el("button", "copy", "复制");
-      copy.type = "button";
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(data.sql);
-          copy.textContent = "已复制";
-          setTimeout(() => { copy.textContent = "复制"; }, 1200);
-        } catch (error) {
-          copy.textContent = "复制失败";
-        }
+  function renderFallbackChart(card, labels, values, format) {
+    const wrap = el("div", "fallback-chart");
+    const max = Math.max(...values.map((value) => Math.abs(Number(value)) || 0), 1);
+    labels.forEach((label, index) => {
+      const row = el("div", "fallback-row");
+      row.appendChild(el("div", "", label));
+      const bar = el("div", "fallback-bar");
+      const fill = el("span");
+      fill.style.width = `${Math.max(2, Math.abs(Number(values[index]) || 0) / max * 100)}%`;
+      bar.appendChild(fill);
+      row.appendChild(bar);
+      row.appendChild(el("div", "", formatCell(values[index], format)));
+      wrap.appendChild(row);
+    });
+    card.appendChild(wrap);
+  }
+
+  function renderChart(card, data) {
+    if (!data.columns || !data.rows || data.rows.length < 2) return;
+    if (!document.body.contains(card)) return;
+    const numericColumns = data.columns.filter((column) => {
+      const meta = metaFor(data, column);
+      if (isNumericFormat(meta.format) && meta.format !== "number" && meta.format !== "int") return true;
+      if (/month|year|quarter|week|date|id/i.test(column)) return false;
+      return data.rows.every((row) => {
+        const value = row[column];
+        return value === null || value === undefined || (Number.isFinite(Number(value)) && value !== "");
       });
-      head.appendChild(copy);
-      details.appendChild(head);
-      details.appendChild(el("pre", "", data.sql));
-      card.appendChild(details);
+    });
+    if (!numericColumns.length) return;
+    const category = data.columns.find((column) => !numericColumns.includes(column)) || data.columns[0];
+    const labels = data.rows.map((row) => String(row[category] ?? "—"));
+    const line = /month|date|week|year/i.test(category);
+    const percentOnly = numericColumns.every((column) => metaFor(data, column).format === "percent");
+    const series = numericColumns.slice(0, 3).map((column) => {
+      const meta = metaFor(data, column);
+      return {
+        name: meta.label,
+        type: line ? "line" : "bar",
+        smooth: line,
+        barMaxWidth: 36,
+        data: data.rows.map((row) => Number(row[column]))
+      };
+    });
+    if (window.echarts) {
+      const chartEl = el("div", "chart");
+      card.appendChild(chartEl);
+      const chart = echarts.init(chartEl);
+      chart.setOption({
+        tooltip: {
+          trigger: "axis",
+          valueFormatter: percentOnly ? (value) => formatCell(value, "percent") : undefined
+        },
+        grid: { left: 12, right: 18, top: 22, bottom: 64, containLabel: true },
+        xAxis: {
+          type: "category", data: labels,
+          axisLabel: { rotate: labels.length > 6 ? 30 : 0, interval: 0, overflow: "truncate", width: 110 }
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: percentOnly ? { formatter: (value) => `${(value * 100).toFixed(0)}%` } : {},
+          splitLine: { lineStyle: { color: "#eef1f6" } }
+        },
+        series
+      });
+      window.addEventListener("resize", () => chart.resize());
+    } else {
+      renderFallbackChart(card, labels, data.rows.map((row) => row[numericColumns[0]]), metaFor(data, numericColumns[0]).format);
     }
+  }
 
-    function renderAnalysis(card, data) {
-      const analysis = data.analysis || {};
-      const chips = el("div", "chips");
-      if (analysis.metric) chips.appendChild(el("span", "chip", "metric: " + analysis.metric));
-      if (analysis.time_range && analysis.time_range.length) {
-        chips.appendChild(el("span", "chip", "time: " + analysis.time_range.join("/")));
-      }
-      if (analysis.dimensions && analysis.dimensions.length) {
-        chips.appendChild(el("span", "chip", "dims: " + analysis.dimensions.join("/")));
-      }
-      if (analysis.reason && analysis.reason !== "ok") {
-        chips.appendChild(el("span", "chip", "reason: " + analysis.reason));
-      }
-      data.trace && data.trace.forEach((node) => chips.appendChild(el("span", "chip", node)));
-      if (chips.childNodes.length) card.appendChild(chips);
-    }
-
-    function renderResponse(card, data) {
-      const row = el("div", "route-row");
-      const badge = el("span", "badge " + (data.route || ""), routeLabel(data.route));
-      row.appendChild(badge);
-      row.appendChild(el("span", "model", data.model || ""));
-      card.appendChild(row);
-
-      let answer = data.answer || "";
-      if (data.route === "sql") {
-        if (data.error) {
-          answer = "SQL 执行失败：" + data.error;
-        } else if (data.row_count === 1 && data.rows && data.rows.length) {
-          answer = `已执行，返回 1 行结果。`;
-        } else {
-          answer = `已执行，返回 ${data.row_count || 0} 行结果。`;
-        }
-      }
-      card.appendChild(el("div", "answer", answer));
-
-      if (data.error) card.appendChild(el("div", "error", data.error));
-      if (data.route === "sql") {
-        renderTable(card, data);
-        renderChart(card, data);
-        renderSql(card, data);
-      }
-      renderAnalysis(card, data);
-      const meta = el("div", "meta");
-      if (data.latency_ms !== undefined) meta.appendChild(el("span", "", `${data.latency_ms} ms`));
-      if (data.attempts !== undefined) meta.appendChild(el("span", "", `attempts: ${data.attempts}`));
-      if (data.selected_tables && data.selected_tables.length) {
-        meta.appendChild(el("span", "", "tables: " + data.selected_tables.join(", ")));
-      }
-      if (meta.childNodes.length) card.appendChild(meta);
-    }
-
-    async function ask(question) {
-      if (!question.trim() || send.disabled) return;
-      send.disabled = true;
-      input.value = "";
-      addMessage("user", question);
-      const assistant = addMessage("assistant", "");
-      assistant.bubble.appendChild(el("div", "answer", "分析中…"));
-      status.textContent = "调用 Agent…";
-
+  function sqlBlock(sql, rawSql) {
+    const details = el("details", "sql-block");
+    details.appendChild(el("summary", "", rawSql && rawSql !== sql
+      ? "查看执行 SQL（已加安全 LIMIT）" : "查看执行 SQL"));
+    const head = el("div", "sql-head");
+    const copy = el("button", "copy", "复制");
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
       try {
-        const response = await fetch("/api/ask", {
+        await navigator.clipboard.writeText(sql);
+        copy.textContent = "已复制";
+        setTimeout(() => { copy.textContent = "复制"; }, 1200);
+      } catch (error) {
+        copy.textContent = "复制失败";
+      }
+    });
+    head.appendChild(copy);
+    details.appendChild(head);
+    details.appendChild(el("pre", "", sql));
+    return details;
+  }
+
+  function exportCsv(data) {
+    const metas = data.columns.map((column) => metaFor(data, column));
+    const escape = (value) => `"${String(value).replace(/"/g, '""')}"`;
+    const lines = [metas.map((meta) => escape(headerLabel(meta))).join(",")];
+    data.rows.forEach((row) => {
+      lines.push(data.columns.map((column, index) => {
+        const value = row[column];
+        if (value === null || value === undefined) return "";
+        return escape(formatCell(value, metas[index].format));
+      }).join(","));
+    });
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `askdata-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  function renderFoot(card, data) {
+    const actions = el("div", "actions");
+    const link = el("button", "text-link", "追溯");
+    link.type = "button";
+    link.addEventListener("click", () => openTrace(data));
+    actions.appendChild(link);
+    if (data.route === "sql" && data.rows && data.rows.length) {
+      const exportLink = el("button", "text-link", "导出 CSV");
+      exportLink.type = "button";
+      exportLink.addEventListener("click", () => exportCsv(data));
+      actions.appendChild(exportLink);
+    }
+    card.appendChild(actions);
+  }
+
+  function renderResponse(card, data) {
+    const alwaysShowBadge = data.route === "refuse" || data.route === "clarify";
+    if (alwaysShowBadge) {
+      card.appendChild(el("span", "badge " + (data.route || ""), routeLabel(data.route)));
+    }
+    if (data.resolved_question && data.resolved_question !== data.question) {
+      card.appendChild(el("div", "rewritten", "理解为：" + data.resolved_question));
+    }
+    let answer = data.answer || "";
+    let statShown = false;
+    if (data.legacy) {
+      card.appendChild(el("div", "answer", answer));
+      renderFoot(card, data);
+      return;
+    }
+    if (data.route === "sql") {
+      if (data.error) {
+        answer = "这次查询没有成功完成，可以换个问法，或补充时间、维度后再试。";
+      } else if (!data.row_count) {
+        answer = "没有符合条件的数据，可以换个时间范围或维度再试。";
+      } else {
+        answer = "";
+        statShown = renderStat(card, data);
+      }
+    }
+    if (answer) card.appendChild(el("div", "answer", answer));
+    if (data.route === "sql" && data.error) {
+      const dev = el("div", "error", data.error);
+      dev.dataset.technical = "1";
+      if (currentUser && currentUser.role === "viewer") dev.classList.add("hidden");
+      card.appendChild(dev);
+    }
+    if (data.route === "sql" && !data.error) {
+      if (!statShown) renderTable(card, data);
+      renderChart(card, data);
+      if (data.data_as_of) card.appendChild(el("div", "meta-line", `数据截止 ${data.data_as_of}`));
+    }
+    if (currentUser && currentUser.role !== "viewer" && data.route === "sql" && data.sql) {
+      card.appendChild(sqlBlock(data.sql, data.raw_sql));
+    }
+    renderFoot(card, data);
+  }
+
+  function traceKv(body, label, value) {
+    const row = el("div", "kv");
+    row.appendChild(el("span", "", label));
+    row.appendChild(el("span", "", value));
+    body.appendChild(row);
+  }
+
+  function openTrace(data) {
+    traceBody.textContent = "";
+    traceDrawer.hidden = false;
+    const canInspect = currentUser && (currentUser.role === "admin" || currentUser.role === "analyst");
+    traceBody.appendChild(el("div", "trace-q", data.question || ""));
+    if (data.resolved_question && data.resolved_question !== data.question) {
+      traceBody.appendChild(el("div", "rewritten", "理解为：" + data.resolved_question));
+    }
+    if (canInspect && data.route === "sql" && data.sql) {
+      const section = el("div", "trace-section");
+      section.appendChild(el("h4", "", "执行 SQL"));
+      section.appendChild(sqlBlock(data.sql, data.raw_sql));
+      traceBody.appendChild(section);
+    }
+    const meta = el("div", "trace-section");
+    meta.appendChild(el("h4", "", "口径与来源"));
+    traceKv(meta, "路由", routeLabel(data.route));
+    if (data.metric_keys && data.metric_keys.length) traceKv(meta, "指标", data.metric_keys.join(", "));
+    if (canInspect && data.model) traceKv(meta, "模型", data.model);
+    if (canInspect && data.selected_tables && data.selected_tables.length) traceKv(meta, "表", data.selected_tables.join(", "));
+    traceBody.appendChild(meta);
+    if (!canInspect) {
+      traceBody.appendChild(el("div", "meta-line", "SQL 与执行轨迹仅对分析师和管理员开放。"));
+      return;
+    }
+    const perf = el("div", "trace-section");
+    perf.appendChild(el("h4", "", "执行"));
+    if (data.latency_ms !== undefined) traceKv(perf, "耗时", `${data.latency_ms} ms`);
+    if (data.attempts !== undefined) traceKv(perf, "尝试次数", String(data.attempts));
+    if (data.usage && data.usage.calls) {
+      const tokens = (data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0);
+      traceKv(perf, "tokens", String(tokens));
+      if (data.usage.cost_usd) traceKv(perf, "成本", `$${data.usage.cost_usd}`);
+    }
+    traceBody.appendChild(perf);
+    if (data.spans && data.spans.length) {
+      const spans = el("div", "trace-section");
+      spans.appendChild(el("h4", "", "节点轨迹"));
+      data.spans.forEach((span) => {
+        const row = el("div", "kv");
+        const label = span.name + (span.attempt ? ` #${span.attempt}` : "");
+        row.appendChild(el("span", "", label));
+        const parts = [`${span.ms} ms`];
+        if (span.prompt_tokens !== undefined) parts.push(`in ${span.prompt_tokens}`);
+        if (span.completion_tokens !== undefined) parts.push(`out ${span.completion_tokens}`);
+        if (span.rows !== undefined) parts.push(`${span.rows} 行`);
+        row.appendChild(el("span", "", parts.join(" · ")));
+        spans.appendChild(row);
+      });
+      traceBody.appendChild(spans);
+    }
+  }
+
+  /* ---------- 问数 ---------- */
+  async function requestStream(question, onNode) {
+    const response = await apiFetch("/api/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, session_id: currentSessionId })
+    });
+    if (!response.ok || !response.body) throw new Error("HTTP " + response.status);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalData = null;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() || "";
+      for (const chunk of chunks) {
+        const line = chunk.split("\n").find((item) => item.startsWith("data: "));
+        if (!line) continue;
+        const event = JSON.parse(line.slice(6));
+        if (event.type === "node") onNode(event);
+        else if (event.type === "result") finalData = event.data;
+        else if (event.type === "error") throw new Error(event.message);
+      }
+    }
+    if (!finalData) throw new Error("流式响应没有结果");
+    return finalData;
+  }
+
+  async function ask(question) {
+    if (!currentUser) { showLogin("请先登录"); return; }
+    if (!question.trim() || send.disabled) return;
+    send.disabled = true;
+    input.value = "";
+    addMessage("user", question);
+    const assistant = addMessage("assistant", "");
+    const progress = el("div", "answer", "正在理解问题…");
+    assistant.bubble.appendChild(progress);
+    setStatus("处理中…");
+    try {
+      let data;
+      try {
+        data = await requestStream(question, (event) => {
+          const label = event.attempt && event.attempt > 1 && event.node === "generate"
+            ? "重新生成查询" : (NODE_LABELS[event.node] || event.node);
+          progress.textContent = `正在${label}…`;
+          setStatus(`正在${label}…`);
+        });
+      } catch (streamError) {
+        const response = await apiFetch("/api/ask", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question })
+          body: JSON.stringify({ question, session_id: currentSessionId })
         });
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const data = await response.json();
-        assistant.bubble.textContent = "";
-        renderResponse(assistant.bubble, data);
-        status.textContent = "完成";
-      } catch (error) {
-        assistant.bubble.textContent = "";
-        assistant.bubble.appendChild(el("div", "answer", "请求失败"));
-        assistant.bubble.appendChild(el("div", "error", error.message));
-        status.textContent = "失败";
-      } finally {
-        send.disabled = false;
-        chat.scrollTop = chat.scrollHeight;
+        if (!response.ok) throw streamError;
+        data = await response.json();
       }
+      assistant.bubble.textContent = "";
+      renderResponse(assistant.bubble, data);
+      activeSessionId = currentSessionId;
+      sessionCrumb.textContent = question;
+      setStatus("就绪");
+      await loadSessions();
+    } catch (error) {
+      assistant.bubble.textContent = "";
+      assistant.bubble.appendChild(el("div", "answer", "请求没有完成，请稍后重试。"));
+      if (currentUser && currentUser.role !== "viewer") {
+        assistant.bubble.appendChild(el("div", "error", error.message));
+      }
+      setStatus("失败");
+    } finally {
+      send.disabled = false;
+      chat.scrollTop = chat.scrollHeight;
     }
+  }
 
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      ask(input.value);
-    });
-    document.querySelectorAll("#quick button").forEach((button) => {
-      button.addEventListener("click", () => ask(button.dataset.q || button.textContent));
-    });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    ask(input.value);
+  });
+  document.querySelectorAll("#quick button").forEach((button) => {
+    button.addEventListener("click", () => ask(button.dataset.q || button.textContent));
+  });
 
-    addMessage("assistant", "你好，我是 AskData。可以问：上月 GMV、本月各品类销售额 top 3、各渠道退款率。缺少口径时我会先追问，遇到敏感数据或写操作会拒答。");
-  </script>
+  /* ---------- 指标口径 ---------- */
+  async function openMetrics() {
+    metricsDrawer.hidden = false;
+    if (metricsBody.dataset.loaded) return;
+    metricsBody.textContent = "加载中…";
+    try {
+      const response = await apiFetch("/api/metrics");
+      const data = await response.json();
+      metricsBody.textContent = "";
+      (data.metrics || []).forEach((metric) => {
+        const card = el("div", "metric-card");
+        card.appendChild(el("h3", "", `${metric.label}（${metric.key}）`));
+        card.appendChild(el("p", "", metric.definition || ""));
+        if (metric.formula) card.appendChild(el("p", "", "公式：" + metric.formula.replace(/\s+/g, " ")));
+        if (metric.require_cancelled_filter) card.appendChild(el("p", "", "强制过滤：排除取消订单"));
+        if (metric.caveats) card.appendChild(el("p", "", "注意：" + metric.caveats));
+        metricsBody.appendChild(card);
+      });
+      metricsBody.dataset.loaded = "1";
+    } catch (error) {
+      metricsBody.textContent = "加载失败：" + error.message;
+    }
+  }
+  document.getElementById("metrics-btn").addEventListener("click", openMetrics);
+  document.getElementById("metrics-close").addEventListener("click", () => { metricsDrawer.hidden = true; });
+  document.getElementById("trace-close").addEventListener("click", () => { traceDrawer.hidden = true; });
+
+  /* ---------- 管理后台 ---------- */
+  const TITLES = {
+    overview: ["概览", "运行状态与关键指标"],
+    users: ["用户", "账号、角色与启停"],
+    semantic: ["语义层", "指标口径配置，保存后立即生效"],
+    audit: ["审计", "登录与问答操作留痕"]
+  };
+
+  function switchSection(name) {
+    document.querySelectorAll("#admin-nav .session-item").forEach((item) => {
+      item.classList.toggle("active", item.dataset.section === name);
+    });
+    ["overview", "users", "semantic", "audit"].forEach((section) => {
+      document.getElementById(`section-${section}`).classList.toggle("hidden", section !== name);
+    });
+    const [title, sub] = TITLES[name];
+    document.getElementById("admin-title").textContent = title;
+    document.getElementById("admin-sub").textContent = sub;
+    if (name === "overview") loadOverview();
+    if (name === "users") loadUsers();
+    if (name === "semantic") loadSemantic();
+    if (name === "audit") loadAudit();
+  }
+
+  document.querySelectorAll("#admin-nav .session-item").forEach((item) => {
+    item.addEventListener("click", () => switchSection(item.dataset.section));
+  });
+
+  async function loadOverview() {
+    const cards = document.getElementById("overview-cards");
+    const statusText = document.getElementById("overview-status");
+    cards.textContent = "加载中…";
+    try {
+      const [statsResponse, readyResponse] = await Promise.all([
+        apiFetch("/api/admin/stats"),
+        apiFetch("/api/ready")
+      ]);
+      const stats = await statsResponse.json();
+      const ready = await readyResponse.json();
+      cards.textContent = "";
+      const values = [
+        ["用户", stats.users],
+        ["审计记录", stats.audit_total],
+        ["指标", stats.metrics],
+        ["数据截止", ready.data_as_of || "—"]
+      ];
+      values.forEach(([label, value]) => {
+        const card = el("div", "stat-card");
+        card.appendChild(el("div", "label", label));
+        card.appendChild(el("div", "value", String(value)));
+        cards.appendChild(card);
+      });
+      statusText.textContent = `数据库 ${ready.db ? "正常" : "异常"} · 模型 ${ready.llm ? "就绪" : "未配置"}（${ready.llm_mode}）`;
+    } catch (error) {
+      cards.textContent = "加载失败";
+      statusText.textContent = error.message;
+    }
+  }
+
+  async function loadUsers() {
+    const body = document.getElementById("users-body");
+    body.textContent = "加载中…";
+    try {
+      const response = await apiFetch("/api/admin/users");
+      const data = await response.json();
+      body.textContent = "";
+      const table = document.createElement("table");
+      const head = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      ["用户名", "角色", "状态", "创建时间", "操作"].forEach((label) => headRow.appendChild(el("th", "", label)));
+      head.appendChild(headRow);
+      table.appendChild(head);
+      const tbody = document.createElement("tbody");
+      (data.users || []).forEach((item) => {
+        const row = document.createElement("tr");
+        row.appendChild(el("td", "", item.username));
+        row.appendChild(el("td", "", ROLE_LABELS[item.role] || item.role));
+        row.appendChild(el("td", "", item.active ? "启用" : "停用"));
+        row.appendChild(el("td", "", item.created_at ? new Date(item.created_at).toLocaleString("zh-CN", { hour12: false }) : "—"));
+        const actions = el("td");
+        if (currentUser && item.id === currentUser.id) {
+          actions.textContent = "当前账号";
+        } else {
+          const toggle = el("button", "text-link", item.active ? "停用" : "启用");
+          toggle.type = "button";
+          toggle.addEventListener("click", async () => {
+            const updated = await apiFetch(`/api/admin/users/${item.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ active: !item.active })
+            });
+            if (updated.ok) loadUsers();
+          });
+          actions.appendChild(toggle);
+        }
+        row.appendChild(actions);
+        tbody.appendChild(row);
+      });
+      table.appendChild(tbody);
+      body.appendChild(table);
+    } catch (error) {
+      body.textContent = "加载失败：" + error.message;
+    }
+  }
+
+  document.getElementById("create-user").addEventListener("click", async () => {
+    const message = document.getElementById("user-msg");
+    message.textContent = "";
+    const response = await apiFetch("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("new-username").value.trim(),
+        password: document.getElementById("new-password").value,
+        role: document.getElementById("new-role").value
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      message.textContent = data.detail || "创建失败";
+      message.className = "err-text";
+      return;
+    }
+    message.textContent = `已创建 ${data.user.username}`;
+    message.className = "ok-text";
+    document.getElementById("new-username").value = "";
+    document.getElementById("new-password").value = "";
+    loadUsers();
+  });
+
+  async function loadSemantic() {
+    const editor = document.getElementById("semantic-editor");
+    const message = document.getElementById("semantic-msg");
+    message.textContent = "加载中…";
+    message.className = "meta-line";
+    try {
+      const response = await apiFetch("/api/admin/semantic");
+      const data = await response.json();
+      editor.value = data.content || "";
+      message.textContent = data.errors && data.errors.length ? data.errors.join("；") : "当前配置校验通过";
+      message.className = data.errors && data.errors.length ? "err-text" : "ok-text";
+    } catch (error) {
+      message.textContent = "加载失败：" + error.message;
+      message.className = "err-text";
+    }
+  }
+
+  document.getElementById("semantic-save").addEventListener("click", async () => {
+    const message = document.getElementById("semantic-msg");
+    message.textContent = "保存中…";
+    message.className = "meta-line";
+    const response = await apiFetch("/api/admin/semantic", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: document.getElementById("semantic-editor").value })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      message.textContent = data.detail || "保存失败";
+      message.className = "err-text";
+      return;
+    }
+    message.textContent = `已保存，${data.metrics} 个指标；备份：${data.backup || "无"}`;
+    message.className = "ok-text";
+    metricsBody.dataset.loaded = "";
+  });
+
+  async function loadAudit() {
+    const body = document.getElementById("audit-body");
+    const action = document.getElementById("audit-action").value;
+    body.textContent = "加载中…";
+    try {
+      const query = action ? `&action=${encodeURIComponent(action)}` : "";
+      const response = await apiFetch(`/api/admin/audit?limit=100${query}`);
+      const data = await response.json();
+      document.getElementById("audit-total").textContent = `共 ${data.total} 条，展示最近 ${(data.items || []).length} 条`;
+      body.textContent = "";
+      const table = document.createElement("table");
+      table.className = "audit-table";
+      const head = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      ["时间", "用户", "动作", "路由", "问题", "行数", "耗时", "错误"].forEach((label) => headRow.appendChild(el("th", "", label)));
+      head.appendChild(headRow);
+      table.appendChild(head);
+      const tbody = document.createElement("tbody");
+      (data.items || []).forEach((item) => {
+        const row = document.createElement("tr");
+        const cells = [
+          item.ts ? new Date(item.ts).toLocaleString("zh-CN", { hour12: false }) : "—",
+          item.user + (item.role ? `（${ROLE_LABELS[item.role] || item.role}）` : ""),
+          item.action,
+          item.route || "—",
+          item.question || "—",
+          String(item.row_count || 0),
+          `${item.latency_ms || 0} ms`,
+          item.error || "—"
+        ];
+        cells.forEach((value, index) => {
+          const cell = el("td", "", value);
+          if (index === 5) cell.className = "num";
+          row.appendChild(cell);
+        });
+        tbody.appendChild(row);
+      });
+      table.appendChild(tbody);
+      body.appendChild(table);
+    } catch (error) {
+      body.textContent = "加载失败：" + error.message;
+    }
+  }
+  document.getElementById("audit-refresh").addEventListener("click", loadAudit);
+  document.getElementById("audit-action").addEventListener("change", loadAudit);
+
+  /* ---------- 启动 ---------- */
+  async function boot() {
+    try {
+      const response = await fetch("/api/auth/me");
+      if (!response.ok) { showLogin(""); return; }
+      const data = await response.json();
+      setUser(data.user);
+      if (location.pathname === "/admin") {
+        if (data.user.role === "admin") { showAdmin(); return; }
+        history.replaceState(null, "", "/");
+      }
+      showApp();
+      await loadSessions();
+    } catch (error) {
+      showLogin("无法连接服务");
+    }
+  }
+  boot();
+</script>
 </body>
 </html>

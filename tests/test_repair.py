@@ -25,6 +25,7 @@ class FlakyLLM:
         metrics_text,
         previous_sql=None,
         error=None,
+        examples_text="",
     ):
         index = min(self.calls, len(self.responses) - 1)
         self.calls += 1

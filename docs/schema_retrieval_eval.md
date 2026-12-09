@@ -1,8 +1,8 @@
 # AskData D4 Schema 检索评估
 
-> 日期：2026-11-05
+> 日期：2026-11-06
 > 问题总数：36（有表期望 36，对抗/无表期望跳过 4）
-> 方法：keyword baseline / BM25 / BM25 + 外键图
+> 方法：keyword baseline / BM25 / BM25 + 外键图 / BM25+TF-IDF 向量 RRF + 外键图
 
 ## 1. 汇总
 
@@ -11,12 +11,13 @@
 | keyword | 89.1% | 63.9% | 95.6% | 83.3% | 96.2% | 86.1% |
 | bm25 | 83.4% | 52.8% | 93.3% | 80.6% | 93.8% | 83.3% |
 | bm25_fk | 85.3% | 55.6% | 98.3% | 91.7% | 100.0% | 100.0% |
+| hybrid_fk | 85.3% | 55.6% | 98.3% | 91.7% | 100.0% | 100.0% |
 
-## 2. BM25 + FK 的失败案例（k=8）
+## 2. Hybrid + FK 的失败案例（k=8）
 
 无。
 
-## 3. 逐题结果（BM25 + FK, k=8）
+## 3. 逐题结果（Hybrid + FK, k=8）
 
 | ID | 问题 | 期望 | 召回 | 结果 |
 |---|---|---|---|---|
@@ -32,8 +33,8 @@
 | Q010 | 上月毛利率是多少？ | fact_orders, fact_order_items, dim_products, fact_refunds, dim_dates | dim_dates, fact_order_items, fact_orders, fact_refunds, dim_campaigns, dim_customers, dim_products, dim_channels | PASS |
 | Q011 | 本月至今 GMV 环比上月同期增长率 | fact_orders, dim_dates | dim_dates, fact_orders, dim_products, fact_order_items, dim_customers, fact_refunds, dim_campaigns, dim_channels | PASS |
 | Q012 | 上周华东区订单数是多少？ | fact_orders, dim_regions, dim_dates | dim_regions, fact_orders, fact_order_items, dim_dates, dim_sales_reps, dim_customers, fact_refunds, dim_campaigns | PASS |
-| Q013 | 华东区 Q3 销售额 top 10 商品 | fact_orders, fact_order_items, dim_products, dim_regions, dim_dates | dim_regions, fact_order_items, dim_sales_reps, fact_orders, dim_products, dim_dates, dim_channels, dim_customers | PASS |
-| Q014 | 各区域上月退款率对比 | fact_orders, fact_refunds, dim_regions, dim_dates | fact_orders, dim_dates, fact_refunds, dim_regions, dim_sales_reps, dim_customers, fact_order_items, dim_campaigns | PASS |
+| Q013 | 华东区 Q3 销售额 top 10 商品 | fact_orders, fact_order_items, dim_products, dim_regions, dim_dates | dim_regions, fact_order_items, dim_sales_reps, fact_orders, dim_products, dim_dates, dim_channels, dim_campaigns | PASS |
+| Q014 | 各区域上月退款率对比 | fact_orders, fact_refunds, dim_regions, dim_dates | fact_orders, fact_refunds, dim_dates, dim_regions, dim_sales_reps, dim_customers, fact_order_items, dim_campaigns | PASS |
 | Q015 | 本月 vs 上月 GMV 增长率 | fact_orders, dim_dates | dim_dates, fact_orders, dim_products, fact_order_items, fact_refunds, dim_campaigns, dim_customers, dim_channels | PASS |
 | Q016 | 各渠道客单价 | fact_orders, dim_channels | fact_orders, dim_channels, fact_order_items, dim_customers, dim_products, fact_refunds, dim_campaigns, dim_dates | PASS |
 | Q017 | 上月复购率是多少？ | fact_orders, dim_customers, dim_dates | dim_dates, dim_customers, fact_orders, fact_refunds, dim_campaigns, dim_regions, fact_order_items, dim_channels | PASS |

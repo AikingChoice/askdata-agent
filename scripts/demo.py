@@ -35,7 +35,7 @@ def main() -> None:
     parser.add_argument("--mock", action="store_true", help="use mock LLM")
     args = parser.parse_args()
 
-    settings = Settings(llm_mode="mock" if args.mock else "deepseek")
+    settings = Settings(llm_mode="mock" if args.mock else "qwen")
     pipeline = AskPipeline(
         settings,
         load_schema(settings.db_path),

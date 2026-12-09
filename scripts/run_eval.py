@@ -108,6 +108,7 @@ def main() -> None:
                     "latency_ms": latency,
                     "answer": response.get("answer", ""),
                     "analysis": response.get("analysis", {}),
+                    "usage": response.get("usage", {}),
                 }
             )
             print(f"{index:02d}/{len(cases)} {case['id']} route={response.get('route')}")
@@ -150,6 +151,7 @@ def main() -> None:
                 "columns": response.get("columns", []),
                 "error": response.get("error") or response.get("guard_reason"),
                 "trace": response.get("trace", []),
+                "usage": response.get("usage", {}),
             }
         )
         print(
@@ -197,14 +199,23 @@ def main() -> None:
     )
 
     failures = [item for item in results if not item["passed"]]
+    prompt_tokens = sum(
+        item.get("usage", {}).get("prompt_tokens", 0) for item in results
+    )
+    completion_tokens = sum(
+        item.get("usage", {}).get("completion_tokens", 0) for item in results
+    )
+    total_cost = sum(item.get("usage", {}).get("cost_usd", 0.0) for item in results)
     lines = [
-        "# AskData D7 评估报告",
+        "# AskData 评估报告",
         "",
-        f"> 日期：2026-11-05",
+        "> 日期：2026-11-06",
         f"> 模型：`{getattr(pipeline.llm, 'model', 'unknown')}`",
         f"> 用例：{len(results)}（SQL {len(sql_cases)}，追问/拒答 {len(non_sql_cases)}）",
+        f"> 检索：`{settings.retrieval_mode}`；语义层：`metrics.yml` v2；示例检索：{'开' if settings.enable_exemplars else '关'}",
         "> EX 定义：候选结果集与 gold 结果集按值多重集比较；浮点保留 2 位，忽略列名与列顺序。",
         "> 投影：`answer_columns` 只比较答案对象列，`answer_index` 只比较指定列（如增长率）；额外证据列不惩罚。",
+        "> 注意：单次运行，temperature=0 但推理模型仍有随机性；评估集经过多轮口径修正，分数不代表未见问题上的泛化。",
         "",
         "## 1. 总览",
         "",
@@ -216,6 +227,9 @@ def main() -> None:
         f"| 追问/拒答正确率 | {refusal_correctness:.1%} |",
         f"| 平均延迟 | {sum(latencies) / len(latencies):.0f} ms |",
         f"| p95 延迟 | {p95(latencies)} ms |",
+        f"| Prompt tokens | {prompt_tokens} |",
+        f"| Completion tokens | {completion_tokens} |",
+        f"| 总成本 | ${total_cost:.4f} |",
         f"| 修复触发 | {len(repaired)} 例 |",
         f"| 修复成功率 | {repair_success:.1%} |",
         "",

@@ -3,7 +3,11 @@ __pycache__/
 *.pyc
 .env
 data/*.db
+data/*.db-shm
+data/*.db-wal
 data/traces.jsonl
+data/backups/
+data/admin-initial-password.txt
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
