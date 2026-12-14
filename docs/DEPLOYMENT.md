@@ -57,6 +57,7 @@ curl -s http://127.0.0.1:8000/api/ready
 | `ADMIN_PASSWORD` | 空 | 首次启动口令；不设则随机生成 |
 | `AUTH_SESSION_DAYS` | 7 | 会话有效期 |
 | `COOKIE_SECURE` | 0 | HTTPS 部署必须设 1 |
+| `TRUST_FORWARDED_FOR` | 0 | 仅在可信反向代理后设 1，读取 `X-Forwarded-For` 作为客户端 IP |
 | `APP_DB` | data/app.db | 用户/会话/审计库 |
 | `AUDIT_RETENTION_DAYS` | 180 | 审计保留天数 |
 | `ASK_RATE_LIMIT_PER_MIN` | 30 | 每用户每分钟提问上限 |
@@ -86,7 +87,7 @@ server {
 }
 ```
 
-设置 `COOKIE_SECURE=1` 后重新 `docker compose up -d`。
+设置 `COOKIE_SECURE=1` 与 `TRUST_FORWARDED_FOR=1` 后重新 `docker compose up -d`。
 
 ## 5. 备份与恢复
 

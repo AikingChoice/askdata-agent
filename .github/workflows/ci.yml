@@ -8,9 +8,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -40,7 +40,9 @@ jobs:
           LLM_MODE: mock
           ADMIN_PASSWORD: ci-admin-pass-1
         run: |
-          uv run uvicorn app.main:app --port 8000 &
+          .venv/bin/uvicorn app.main:app --port 8000 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:8000/api/health && break
             sleep 1

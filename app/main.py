@@ -73,14 +73,18 @@ class SemanticUpdateRequest(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
+    """默认只信直连地址；只有显式开启 TRUST_FORWARDED_FOR（部署在可信代理后）
+    才读取 X-Forwarded-For，避免伪造头部绕过登录限流、污染审计 IP。"""
+    settings = getattr(request.app.state, "settings", None)
+    if settings is not None and settings.trust_forwarded_for:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64]
     return (request.client.host if request.client else "")[:64]
 
 
 def _is_local(request: Request) -> bool:
-    host = request.client.host if request.client else ""
+    host = _client_ip(request)
     return host in ("127.0.0.1", "::1", "localhost")
 
 

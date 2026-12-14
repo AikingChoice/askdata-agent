@@ -27,6 +27,12 @@ def _month_label(value) -> str:
     return re.sub(r"[^0-9A-Za-z]+", "_", text).strip("_") or "month"
 
 
+def _month_sort_key(label: str) -> tuple[int, str]:
+    """按数值排序，避免 "10" 排在 "9" 前面（字符串比较的错误顺序）。"""
+    digits = re.sub(r"\D", "", label)
+    return (int(digits) if digits else 0, label)
+
+
 def pivot_months(columns: list[str], rows: list[dict]) -> tuple[list[str], list[dict]]:
     if not columns or not rows:
         return columns, rows
@@ -60,7 +66,7 @@ def pivot_months(columns: list[str], rows: list[dict]) -> tuple[list[str], list[
         label = _month_label(row.get(month_column))
         if label not in months:
             months.append(label)
-    months.sort()
+    months.sort(key=_month_sort_key)
 
     grouped: dict[tuple, dict] = {}
     for row in rows:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import operator
+import re
 import time
 from datetime import date
 from typing import Annotated, TypedDict
@@ -20,6 +21,9 @@ from .semantic import Analysis, analyze_question
 from .semantic_layer import SemanticLayer
 from .sql_guard import guard_sql
 from .time_ranges import build_time_ranges, format_time_ranges
+
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+MAX_DIMENSION_VALUES = 500
 
 
 class AskState(TypedDict, total=False):
@@ -59,6 +63,7 @@ class AskPipeline:
         self.schema = schema
         self.metrics = metrics
         self.llm = llm
+        self.layer = SemanticLayer(metrics)
         self.dimension_values = self._load_dimension_values()
         self.layer = SemanticLayer(metrics, self.dimension_values)
         self.exemplars = ExemplarIndex(load_exemplars(settings.exemplars_path))
@@ -71,24 +76,57 @@ class AskPipeline:
 
     def reload_semantic(self) -> None:
         self.metrics = load_metrics(self.settings.metrics_path)
+        self.layer = SemanticLayer(self.metrics)
+        self.dimension_values = self._load_dimension_values()
         self.layer = SemanticLayer(self.metrics, self.dimension_values)
 
     def _load_dimension_values(self) -> dict[str, set[str]]:
-        queries = {
-            "region_group": "SELECT DISTINCT region_group AS v FROM dim_regions",
-            "segment": "SELECT DISTINCT segment AS v FROM dim_customers",
-            "channel_name": "SELECT DISTINCT channel_name AS v FROM dim_channels",
-            "category": "SELECT DISTINCT category AS v FROM dim_products",
-            "brand": "SELECT DISTINCT brand AS v FROM dim_products",
-        }
+        """从语义层的维度定义推导取值集合，不再硬编码表名。
+
+        三条保护：
+        - 只处理字符串列：数值列的取值校验没有意义（check() 只看字符串字面量）；
+        - 结果被 LIMIT 截断时整列丢弃：不完整的集合会误杀合法取值；
+        - 表名/列名来自可编辑的 metrics.yml，逐个校验标识符合法且在 schema 白名单内。
+        """
         values: dict[str, set[str]] = {}
-        for key, sql in queries.items():
-            execution = execute_readonly(self.settings.db_path, sql, max_rows=200)
-            if execution.error:
+        seen: set[str] = set()
+        for key in self.layer.dimensions:
+            column = self.layer.dimension_column(key)
+            if not column:
                 continue
-            found = {row["v"] for row in execution.rows if row.get("v") is not None}
+            table, _, name = column.rpartition(".")
+            table, name = table.strip('"'), name.strip('"')
+            if not table or not name or table not in self.schema:
+                continue
+            if not (IDENT_RE.match(table) and IDENT_RE.match(name)):
+                continue
+            name_lower = name.lower()
+            if name_lower in seen:
+                continue
+            declared = next(
+                (
+                    str(item.get("type", "")).upper()
+                    for item in self.schema[table]["columns"]
+                    if item["name"].lower() == name_lower
+                ),
+                "",
+            )
+            if "INT" in declared or "REAL" in declared or "NUM" in declared:
+                continue
+            seen.add(name_lower)
+            execution = execute_readonly(
+                self.settings.db_path,
+                f'SELECT DISTINCT "{name}" AS v FROM "{table}" '
+                f'WHERE "{name}" IS NOT NULL LIMIT {MAX_DIMENSION_VALUES + 1}',
+                max_rows=MAX_DIMENSION_VALUES + 1,
+            )
+            if execution.error or execution.truncated:
+                continue
+            found = {
+                str(row["v"]) for row in execution.rows if row.get("v") is not None
+            }
             if found:
-                values[key] = found
+                values[name_lower] = found
         return values
 
     def _data_as_of(self) -> str:

@@ -4,6 +4,8 @@ import threading
 import time
 from collections import defaultdict, deque
 
+SWEEP_THRESHOLD = 1000
+
 
 class RateLimiter:
     """进程内滑动窗口限流；单实例部署足够，水平扩展需换 Redis。"""
@@ -16,6 +18,8 @@ class RateLimiter:
         if limit <= 0:
             return True
         with self._lock:
+            if len(self._events) > SWEEP_THRESHOLD:
+                self._sweep(window_seconds)
             events = self._prune(key, window_seconds)
             if len(events) >= limit:
                 return False
@@ -26,7 +30,25 @@ class RateLimiter:
         if limit <= 0:
             return False
         with self._lock:
+            if len(self._events) > SWEEP_THRESHOLD:
+                self._sweep(window_seconds)
             return len(self._prune(key, window_seconds)) >= limit
+
+    def _sweep(self, window_seconds: float) -> None:
+        """清理整条空闲的 key，防止 key 数量随 IP/用户无限增长。
+
+        注意：不能在 _prune 里直接 pop，因为调用方随后还要往返回的 deque 上
+        append；key 被移除后 append 会落到孤儿 deque 上，导致下一次请求被当成
+        全新窗口，限流彻底失效。所以只在整条 key 已空闲时才回收。
+        """
+        now = time.monotonic()
+        stale = [
+            key
+            for key, events in self._events.items()
+            if not events or now - events[-1] > window_seconds
+        ]
+        for key in stale:
+            self._events.pop(key, None)
 
     def hit(self, key: str, window_seconds: float = 60.0) -> None:
         with self._lock:

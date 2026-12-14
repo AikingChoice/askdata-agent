@@ -23,6 +23,12 @@ def _shift_month(value: date, months: int) -> date:
     return date(year, month + 1, 1)
 
 
+def _safe_date(year: int, month: int, day: int) -> date:
+    """按目标月份的实际天数裁剪日期，避免闰年 2/29 落到平年时抛 ValueError。"""
+    first = date(year, month, 1)
+    return date(year, month, min(day, _month_end(first).day))
+
+
 def build_time_ranges(as_of: date) -> dict[str, str]:
     monday = as_of - timedelta(days=as_of.weekday())
     last_week_end = monday - timedelta(days=1)
@@ -40,15 +46,14 @@ def build_time_ranges(as_of: date) -> dict[str, str]:
     )
 
     last_year_month_start = date(as_of.year - 1, as_of.month, 1)
-    last_year_month_end = date(
-        as_of.year - 1, as_of.month, min(as_of.day, _month_end(as_of).day)
-    )
-    last_month_same_days = date(
-        last_month_start.year, last_month_start.month, min(as_of.day, last_month_end.day)
+    last_year_month_end = _safe_date(as_of.year - 1, as_of.month, as_of.day)
+    last_month_same_days = _safe_date(
+        last_month_start.year, last_month_start.month, as_of.day
     )
     prev_year_last_month_start = date(
         last_month_start.year - 1, last_month_start.month, 1
     )
+    prev_year_last_month_end = _month_end(prev_year_last_month_start)
 
     return {
         "今天": f"{_fmt(as_of)}..{_fmt(as_of)}",
@@ -62,7 +67,7 @@ def build_time_ranges(as_of: date) -> dict[str, str]:
         "本季度（季度初至截止）": f"{_fmt(quarter_start)}..{_fmt(as_of)}",
         "上季度（完整季度）": f"{_fmt(prev_quarter_start)}..{_fmt(prev_quarter_end)}",
         "去年同月（本月同日期）": f"{_fmt(last_year_month_start)}..{_fmt(last_year_month_end)}",
-        "去年上月（完整自然月）": f"{_fmt(prev_year_last_month_start)}..{_fmt(last_month_end.replace(year=last_month_end.year - 1))}",
+        "去年上月（完整自然月）": f"{_fmt(prev_year_last_month_start)}..{_fmt(prev_year_last_month_end)}",
     }
 
 

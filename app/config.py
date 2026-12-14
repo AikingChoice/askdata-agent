@@ -87,6 +87,9 @@ class Settings:
     cookie_secure: bool = field(
         default_factory=lambda: os.getenv("COOKIE_SECURE", "0") == "1"
     )
+    trust_forwarded_for: bool = field(
+        default_factory=lambda: os.getenv("TRUST_FORWARDED_FOR", "0") == "1"
+    )
     ask_rate_limit_per_min: int = field(
         default_factory=lambda: int(os.getenv("ASK_RATE_LIMIT_PER_MIN", "30"))
     )
