@@ -10,6 +10,7 @@ tests/
 eval/
 docs/
 data/*.db
+data/*.db-*
 data/traces.jsonl
 data/backups/
 data/admin-initial-password.txt
