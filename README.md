@@ -27,7 +27,7 @@ AskData 把这些拆成独立节点，并把口径规则做成机器可校验的
 - **混合检索**：BM25 + TF-IDF 向量 + RRF 融合，检索表、指标定义和已验证的 Q→SQL 示例；表检索再用外键图补 JOIN 表
 - **supervisor 分支**：`sql`（分析）、`knowledge`（指标口径问答）、`clarify`（信息不足）、`refuse`（越权/写操作/PII）；规则无法判定时用一次轻量 LLM 分类兜底（`ENABLE_INTENT_FALLBACK=0` 可关闭，关闭后完全离线）
 - **多轮会话**：`session_id` 持久化到 SQLite，支持“那本月呢”“各区域呢”这类追问改写，服务重启后可继续
-- **会话历史**：左侧按用户隔离的会话列表，可回看历史问题与结果（表格/图表），也可删除
+- **会话历史**：按用户隔离，标题沿用首问。可回看结果、切换图表与明细、核对计算依据或删除会话。
 - **独立管理后台**：`/admin` 分概览、用户、语义层、审计；权限由角色决定，不靠界面开关
 - **SQL 闸门**：SQLGlot AST、单条 SELECT、表白名单、禁注释、禁 DDL/DML、强制 LIMIT、只读连接
 - **修复循环**：闸门、口径或执行失败后回灌错误和上一版 SQL，最多 3 次
@@ -61,16 +61,25 @@ flowchart LR
 
 ## 快速开始
 
+### 本地体验合成数据
+
+在项目根目录运行以下命令即可体验。脚本用仓库内的合成数据创建临时数据库，仅监听本机，关闭后丢弃本次会话、日志与审计记录。已有账号和业务库不受影响。
+
 ```bash
-uv sync --extra dev
-cp .env.example .env          # 填 DASHSCOPE_API_KEY 和 ADMIN_PASSWORD
-python scripts/load_db.py --fresh
-uv run uvicorn app.main:app --port 8000
+uv run python scripts/preview.py
 ```
 
-打开 `http://127.0.0.1:8000`，用 `ADMIN_PASSWORD` 登录（未设置时会生成随机口令并写入 `data/admin-initial-password.txt`）。登录后进入「管理后台 → 用户」创建 analyst / viewer 账号。
+打开 [本地工作台](http://127.0.0.1:8765)，点击「一键游客体验」。系统会自动查询上月各渠道退款率。切换「图表」与「明细」，点「计算依据」核对口径，再追问「那本月呢？」。上月和本月以数据截止日为准。
 
-配置模型（`.env`）：
+访客模式默认关闭，**只在使用合成数据的独立演示实例开启**。每位访客获得有效期 1 小时的独立身份，可看自己的历史、SQL 与执行轨迹。访客使用 Mock 生成示例 SQL，在演示库中只读执行，无需模型密钥。Mock 仅覆盖部分问法。
+
+### 正式账号与模型
+
+首次本地开发可运行 `uv sync --extra dev`。如需初始化默认合成库，仅在尚无 `data/askdata.db` 时执行 `uv run python scripts/load_db.py`。接入已有数据请参考[部署文档](docs/DEPLOYMENT.md)。
+
+首次启动前将 `.env.example` 复制为 `.env`，设置 `ADMIN_PASSWORD`，保留 `ENABLE_GUEST_DEMO=0`。用 `uv run uvicorn app.main:app --port 8000` 启动，登录管理员账号后进入「管理后台 → 用户」创建 analyst / viewer 账号。未设置初始口令时，系统会生成随机口令并写入 `data/admin-initial-password.txt`。
+
+如需使用 Qwen，在 `.env` 配置以下变量。
 
 ```bash
 LLM_MODE=qwen
@@ -79,11 +88,11 @@ QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 QWEN_MODEL=qwen3.5-omni-plus
 ```
 
-默认用 Qwen `qwen3.5-omni-plus`；没有 key 时退回 Mock 模式，仍可跑测试和看追问/拒答/口径问答流程。
+未提供对应模型密钥时，正式账号也会退回 Mock。仅使用合成数据演示时可显式设置 `LLM_MODE=mock`。
 
 ## API
 
-除登录和健康检查外，所有接口都要求会话 Cookie：
+业务接口要求会话 Cookie。正式账号登录后可按以下方式提问。
 
 ```bash
 curl -c cookies.txt -X POST http://127.0.0.1:8000/api/auth/login \
@@ -101,22 +110,25 @@ curl -b cookies.txt -X POST http://127.0.0.1:8000/api/ask \
 - `resolved_question`：多轮改写后的独立问题
 - `metric_keys`、`caliber_issues`：绑定的指标与口径校验结果
 - `column_meta`：结果列的业务标签与数字格式（`percent` / `currency` / `int` / `text`），供前端渲染
-- `data_as_of`：数据截止日期
-- `sql`、`raw_sql`：执行 SQL 与模型原始 SQL（viewer 角色不返回）
+- `data_as_of` 为数据截止日期。成功执行且可确定单个统计区间时，`date_range` 返回 `{"start":"2026-10-01","end":"2026-10-31"}` 这样的起止日期（含首尾），否则为 `null`。
+- `used_tables` 为成功执行的 SQL 引用的实际表，不含 CTE 别名。未执行、执行失败或 viewer 查询时返回空数组。`selected_tables` 记录检索候选表，仅 analyst / admin 可见。
+- `sql` 为执行 SQL，viewer 不可见，访客仅可查看自己成功执行的 SQL。`raw_sql` 为模型原始 SQL，仅 analyst / admin 可见。
 - `columns`、`rows`、`row_count`
-- `spans`、`usage`：节点耗时、token、可选成本（viewer 不返回）
+- `spans` 为节点耗时，viewer 不可见。`usage` 含 token 用量和可选成本，仅 analyst / admin 可见。
 - `attempts`、`trace`、`latency_ms`、`error`
 
 其他接口：
 
 - `POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`
+- `POST /api/auth/guest` 无需请求体。演示开关开启时返回 `user.role=guest` 并设置访客 Cookie，关闭时返回 403。
+- `GET /api/sessions` 列出自己的会话，`title` 保留首问，`last_question` 记录末问。通过 `GET /api/sessions/{client_id}` 查看会话，通过 `DELETE /api/sessions/{client_id}` 删除。
 - `GET /api/metrics`：语义层指标目录（登录用户）
 - `GET /api/schema`、`GET /api/traces`：schema 与 trace（analyst / admin）
 - `GET /api/admin/users`、`POST /api/admin/users`、`PATCH /api/admin/users/{id}`：用户管理（admin）
 - `GET /api/admin/audit`、`GET /api/admin/audit.csv`：审计查询与导出（admin）
 - `GET/PUT /api/admin/semantic`：语义层读取 / 校验并保存（admin）
 - `POST /api/ask/stream`：SSE，按节点推送进度
-- `GET /api/health`、`GET /api/ready`、`GET /metrics`
+- `GET /api/health`、`GET /api/ready`、`GET /metrics`。登录页从 `/api/ready` 的 `guest_enabled` 和 `guest_llm_mode` 读取演示配置。
 
 ## 数据
 
@@ -160,7 +172,7 @@ Qwen 首轮 EX 为 83.3%，补了确定性时间区间、中位数规则、结�
 ## 开发
 
 ```bash
-uv run pytest -q                # 116 tests
+uv run pytest -q
 python scripts/demo.py          # 真实 Qwen
 python scripts/demo.py --mock   # 不调用外部模型
 python scripts/acceptance.py --base http://127.0.0.1:8000 --admin admin --password '<ADMIN_PASSWORD>'
@@ -171,7 +183,7 @@ CI 会灌库、跑测试、校验 gold SQL、跑路由、检索和安全评估�
 ## 部署
 
 ```bash
-cp .env.example .env           # 填 DASHSCOPE_API_KEY、ADMIN_PASSWORD
+cp -n .env.example .env        # 设置初始管理员口令，按需配置模型
 docker compose up -d --build
 ```
 
