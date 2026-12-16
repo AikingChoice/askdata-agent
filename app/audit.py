@@ -5,6 +5,8 @@ import io
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 COLUMNS = (
@@ -32,11 +34,12 @@ class AuditStore:
         self.retention_days = retention_days
         self._init()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=10)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path, timeout=10)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA journal_mode=WAL")
+            yield connection
 
     def _init(self) -> None:
         with self._connect() as connection:

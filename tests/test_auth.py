@@ -50,11 +50,13 @@ def test_viewer_cannot_reach_admin_endpoints(admin):
         assert login.status_code == 200
         assert viewer.get("/api/metrics").status_code == 200
         viewer_catalog = viewer.get("/api/metrics").json()
+        assert all("table" not in item for item in viewer_catalog["dimensions"].values())
         gmv = next(metric for metric in viewer_catalog["metrics"] if metric["key"] == "gmv")
         assert "formula" not in gmv and "source_tables" not in gmv
         ask = viewer.post("/api/ask", json={"question": "上月 GMV 是多少？"})
         assert ask.status_code == 200
         assert ask.json()["sql"] is None
+        assert not ask.json()["used_tables"]
         assert ask.json()["spans"] == []
         assert ask.json()["rows"][0]["gmv"]
         assert viewer.get("/api/admin/users").status_code == 403
@@ -67,6 +69,39 @@ def test_viewer_cannot_reach_admin_endpoints(admin):
             body = "".join(stream.iter_text())
         assert "fact_orders" not in body
         assert '"sql"' not in body or '"sql": null' in body
+
+
+def test_viewer_never_gets_technical_errors(admin, monkeypatch):
+    admin.post(
+        "/api/admin/users",
+        json={"username": "reader", "password": "reader-pass", "role": "viewer"},
+    )
+    pipeline = admin.app.state.pipeline
+    with TestClient(admin.app) as viewer:
+        viewer.post("/api/auth/login", json={"username": "reader", "password": "reader-pass"})
+        payload = {"question": "上月 GMV 是多少？", "session_id": "failed"}
+        monkeypatch.setattr(
+            pipeline.llm, "generate_sql", lambda *args, **kwargs: "SELECT * FROM secret_table"
+        )
+        failed = viewer.post("/api/ask", json=payload)
+        assert failed.json()["error"]
+        assert failed.json()["guard_reason"] == ""
+        for response in (
+            failed,
+            viewer.post("/api/ask/stream", json=payload),
+            viewer.get("/api/sessions/failed"),
+        ):
+            assert "secret_table" not in response.text
+            assert "fact_orders" not in response.text
+            assert "SELECT" not in response.text
+
+        def fail(*args):
+            raise RuntimeError("SELECT * FROM secret_table")
+
+        monkeypatch.setattr(pipeline, "ask", fail)
+        stream = viewer.post("/api/ask/stream", json=payload)
+        assert '"type": "error"' in stream.text
+        assert "secret_table" not in stream.text
 
 
 def test_analyst_sees_sql_but_cannot_manage(admin):

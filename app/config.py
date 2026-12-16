@@ -78,6 +78,10 @@ class Settings:
     session_days: int = field(
         default_factory=lambda: int(os.getenv("AUTH_SESSION_DAYS", "7"))
     )
+    # 仅用于连接演示数据的公开体验站，正式部署默认关闭。
+    guest_enabled: bool = field(
+        default_factory=lambda: os.getenv("ENABLE_GUEST_DEMO", "0") == "1"
+    )
     admin_username: str = field(
         default_factory=lambda: os.getenv("ADMIN_USERNAME", "admin")
     )

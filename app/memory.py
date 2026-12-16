@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
@@ -40,10 +42,11 @@ class ConversationStore:
                 "CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, id)"
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            yield connection
 
     def last(self, session_id: str) -> dict | None:
         with self._connect() as connection:
@@ -77,6 +80,9 @@ class ConversationStore:
                 SELECT session_id,
                        COUNT(*) AS turns,
                        MAX(ts) AS updated_at,
+                       (SELECT question FROM turns t2
+                        WHERE t2.session_id = t.session_id
+                        ORDER BY id ASC LIMIT 1) AS title,
                        (SELECT question FROM turns t2
                         WHERE t2.session_id = t.session_id
                         ORDER BY id DESC LIMIT 1) AS last_question
@@ -117,6 +123,16 @@ class ConversationStore:
                 "DELETE FROM turns WHERE session_id = ?", (session_id,)
             )
         return cursor.rowcount
+
+    def delete_guest_turns(self, guest_ids: list[int]) -> None:
+        """按访客前缀清理全部会话，冒号隔开 ID，避免误删相似前缀。"""
+        if not guest_ids:
+            return
+        with self._connect() as connection:
+            connection.executemany(
+                "DELETE FROM turns WHERE session_id GLOB ?",
+                [(f"u{guest_id}:*",) for guest_id in guest_ids if guest_id < 0],
+            )
 
     def append(
         self,

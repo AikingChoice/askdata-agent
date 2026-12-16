@@ -29,6 +29,7 @@ def test_sessions_list_and_detail(admin):
     listing = admin.get("/api/sessions").json()["sessions"]
     item = next(session for session in listing if session["id"] == "hist-1")
     assert item["turns"] == 2
+    assert item["title"] == "上月 GMV 是多少？"
     assert item["last_question"] == "那各区域呢"
 
     detail = admin.get("/api/sessions/hist-1").json()["turns"]

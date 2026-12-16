@@ -5,11 +5,15 @@ import hmac
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
 
 COOKIE_NAME = "askdata_auth"
+GUEST_TTL_SECONDS = 3600
+GUEST_TOKEN_PREFIX = "guest."
 ROLE_RANK = {"viewer": 1, "analyst": 2, "admin": 3}
 ROLES = tuple(ROLE_RANK)
 PBKDF2_ITERATIONS = 240_000
@@ -54,11 +58,12 @@ class AuthStore:
         self.session_days = session_days
         self._init()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=10)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self.path, timeout=10)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA journal_mode=WAL")
+            yield connection
 
     def _init(self) -> None:
         with self._connect() as connection:
@@ -81,6 +86,12 @@ class AuthStore:
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
                 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+                CREATE TABLE IF NOT EXISTS guest_sessions (
+                    id INTEGER PRIMARY KEY CHECK (id < 0),
+                    token_hash TEXT NOT NULL UNIQUE,
+                    expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_guest_expiry ON guest_sessions(expires_at);
                 """
             )
 
@@ -159,11 +170,44 @@ class AuthStore:
             )
         return token
 
+    @staticmethod
+    def _guest_user(guest_id: int) -> dict:
+        return {"id": guest_id, "username": "访客", "role": "guest", "active": True}
+
+    def create_guest_session(self) -> tuple[str, dict]:
+        # 访客不写入正式用户表，也没有可用于密码登录的账号。负数与正式用户隔离。
+        guest_id = -1 - secrets.randbits(52)
+        token = GUEST_TOKEN_PREFIX + secrets.token_urlsafe(32)
+        expires_at = iso(utcnow() + timedelta(seconds=GUEST_TTL_SECONDS))
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO guest_sessions (id, token_hash, expires_at) VALUES (?, ?, ?)",
+                (guest_id, hashlib.sha256(token.encode()).hexdigest(), expires_at),
+            )
+        return token, self._guest_user(guest_id)
+
+    def purge_guests(self, *, all_guests: bool = False) -> list[int]:
+        """返回已失效的访客 ID，供会话库同步清理。"""
+        with self._connect() as connection:
+            query = "DELETE FROM guest_sessions"
+            if not all_guests:
+                query += " WHERE expires_at <= ?"
+            rows = connection.execute(
+                query + " RETURNING id", () if all_guests else (iso(utcnow()),)
+            ).fetchall()
+        return [row["id"] for row in rows]
+
     def user_for_token(self, token: str | None) -> dict | None:
         if not token:
             return None
         now = iso(utcnow())
         with self._connect() as connection:
+            if token.startswith(GUEST_TOKEN_PREFIX):
+                row = connection.execute(
+                    "SELECT id FROM guest_sessions WHERE token_hash = ? AND expires_at > ?",
+                    (hashlib.sha256(token.encode()).hexdigest(), now),
+                ).fetchone()
+                return self._guest_user(row["id"]) if row else None
             row = connection.execute(
                 "SELECT u.id, u.username, u.role, u.active, s.expires_at"
                 " FROM sessions s JOIN users u ON u.id = s.user_id"
@@ -182,11 +226,18 @@ class AuthStore:
             "active": True,
         }
 
-    def delete_session(self, token: str | None) -> None:
+    def delete_session(self, token: str | None) -> int | None:
         if not token:
-            return
+            return None
         with self._connect() as connection:
+            if token.startswith(GUEST_TOKEN_PREFIX):
+                row = connection.execute(
+                    "DELETE FROM guest_sessions WHERE token_hash = ? RETURNING id",
+                    (hashlib.sha256(token.encode()).hexdigest(),),
+                ).fetchone()
+                return row["id"] if row else None
             connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        return None
 
     def purge_expired_sessions(self) -> int:
         with self._connect() as connection:
@@ -200,7 +251,7 @@ def current_user(request: Request) -> dict:
     store: AuthStore = request.app.state.auth
     token = request.cookies.get(COOKIE_NAME)
     user = store.user_for_token(token)
-    if not user:
+    if not user or (user["role"] == "guest" and not request.app.state.settings.guest_enabled):
         raise HTTPException(status_code=401, detail="未登录或会话已过期")
     request.state.user = user
     request.state.auth_token = token

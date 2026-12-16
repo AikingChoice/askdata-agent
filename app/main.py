@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from .audit import AuditStore
 from .auth import (
     COOKIE_NAME,
+    GUEST_TTL_SECONDS,
     ROLE_RANK,
     ROLES,
     AuthStore,
@@ -29,7 +31,7 @@ from .auth import (
 from .config import Settings
 from .executor import execute_readonly
 from .limits import RateLimiter
-from .llm import build_llm
+from .llm import MockLLM, build_llm
 from .metrics import load_metrics
 from .observability import log_trace, recent_traces
 from .ops import OpsMetrics
@@ -41,6 +43,7 @@ from .semantic_admin import load_metrics_text, save_metrics, validate_metrics_te
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 VERSION = "1.0.0"
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+QUERY_FAILURE = "查询未完成，请调整问题或稍后重试。"
 HIDDEN_METRIC_FIELDS = (
     "formula",
     "grain",
@@ -94,6 +97,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     metrics = load_metrics(settings.metrics_path)
     llm = build_llm(settings)
     pipeline = AskPipeline(settings, schema, metrics, llm)
+    # 仅在明确开启的演示站允许访客查数。单独构建图，避免并发时切换正式用户的模型。
+    guest_pipeline = None
+    if settings.guest_enabled:
+        guest_settings = replace(
+            settings, llm_mode="mock", qwen_api_key="", deepseek_api_key=""
+        )
+        guest_pipeline = AskPipeline(guest_settings, schema, metrics, MockLLM())
 
     auth = AuthStore(settings.app_db_path, settings.session_days)
     audit = AuditStore(settings.app_db_path, settings.audit_retention_days)
@@ -115,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"随机口令写入 {password_file}"
             )
     auth.purge_expired_sessions()
+    pipeline.memory.delete_guest_turns(auth.purge_guests(all_guests=not settings.guest_enabled))
     audit.purge()
 
     app = FastAPI(
@@ -126,6 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.schema = schema
     app.state.metrics = metrics
     app.state.pipeline = pipeline
+    app.state.guest_pipeline = guest_pipeline
     app.state.auth = auth
     app.state.audit = audit
     app.state.limiter = limiter
@@ -192,20 +204,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     def _scoped_session(user: dict, session_id: str | None) -> str | None:
+        if session_id and not SESSION_ID_RE.fullmatch(session_id):
+            raise HTTPException(status_code=400, detail="非法的会话 ID")
         return f"u{user['id']}:{session_id}" if session_id else None
 
+    def _ask_pipeline(user: dict, ip: str) -> AskPipeline:
+        selected = pipeline
+        key = f"ask:{user['id']}"
+        limit = settings.ask_rate_limit_per_min
+        if user["role"] == "guest":
+            if not settings.guest_enabled or guest_pipeline is None:
+                raise HTTPException(status_code=403, detail="访客体验未开放")
+            selected = guest_pipeline
+            # 重新领取访客 Cookie 不能绕开问数限流。
+            key = f"guest:ask:{ip}"
+            if limit <= 0:
+                limit = 30
+        if not limiter.allow(key, limit, 60):
+            raise HTTPException(status_code=429, detail="提问过于频繁，请稍后再试")
+        return selected
+
+    def _finish_guest(user: dict, token: str) -> None:
+        # 退出或过期可能与正在执行的请求并发。清理比注销晚写入的记录。
+        if user["role"] == "guest" and not auth.user_for_token(token):
+            pipeline.memory.delete_guest_turns([user["id"]])
+
     def _redact(user: dict, result: dict) -> dict:
-        """viewer 不返回 SQL、执行轨迹与成本信息；analyst/admin 可见。"""
+        """访客仅可查看本次已执行的 SQL 和步骤，查看者只保留业务结果。"""
         if ROLE_RANK.get(user["role"], 0) >= ROLE_RANK["analyst"]:
             return result
-        result["sql"] = None
         result["raw_sql"] = ""
-        result["spans"] = []
-        result["trace"] = []
+        result["guard_reason"] = ""
         result["selected_tables"] = []
         result["caliber_issues"] = []
         result["usage"] = {}
-        result["attempts"] = 0
+        if result.get("error"):
+            result["error"] = QUERY_FAILURE
+            result["answer"] = QUERY_FAILURE
+        if user["role"] == "guest":
+            allowed = {"name", "ms", "attempt", "rows", "ok", "route"}
+            result["spans"] = [
+                {key: value for key, value in span.items() if key in allowed}
+                for span in result.get("spans", [])
+            ]
+        else:
+            result["spans"] = []
+            result["trace"] = []
+            result["attempts"] = 0
+        if user["role"] != "guest" or not result.get("guard_ok") or result.get("error"):
+            result["sql"] = None
+            result["used_tables"] = []
         return result
 
     # ---------- 公共端点 ----------
@@ -227,9 +275,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "db": db_ok,
             "llm": llm_ok,
             "llm_mode": mode,
+            "guest_enabled": settings.guest_enabled,
+            "guest_llm_mode": "mock" if settings.guest_enabled else None,
             "metrics": len(pipeline.layer.metrics),
             "data_as_of": pipeline.as_of,
         }
+
+    def _set_login_cookie(
+        response: Response, token: str, user: dict, ip: str, lifetime: int
+    ) -> dict:
+        response.set_cookie(
+            COOKIE_NAME,
+            token,
+            max_age=lifetime,
+            httponly=True,
+            samesite="lax",
+            secure=settings.cookie_secure,
+            path="/",
+        )
+        ops.record_login("ok")
+        audit.record(user=user["username"], role=user["role"], action="login", ip=ip)
+        return {"user": user}
+
+    @app.post("/api/auth/guest")
+    def guest_login(request: Request, response: Response) -> dict:
+        if not settings.guest_enabled or guest_pipeline is None:
+            raise HTTPException(status_code=403, detail="访客体验未开放")
+        ip = _client_ip(request)
+        limit = settings.login_rate_limit_per_min
+        if not limiter.allow(f"guest:login:{ip}", limit if limit > 0 else 5, 60):
+            raise HTTPException(status_code=429, detail="访问过于频繁，请稍后再试")
+        pipeline.memory.delete_guest_turns(auth.purge_guests())
+        token, user = auth.create_guest_session()
+        return _set_login_cookie(response, token, user, ip, GUEST_TTL_SECONDS)
 
     @app.post("/api/auth/login")
     def login(payload: LoginRequest, request: Request, response: Response) -> dict:
@@ -251,24 +329,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="用户名或密码错误")
         limiter.reset(limit_key)
         token = auth.create_session(user["id"], ip)
-        response.set_cookie(
-            COOKIE_NAME,
-            token,
-            max_age=settings.session_days * 86400,
-            httponly=True,
-            samesite="lax",
-            secure=settings.cookie_secure,
-            path="/",
-        )
-        ops.record_login("ok")
-        audit.record(user=user["username"], role=user["role"], action="login", ip=ip)
-        return {"user": user}
+        return _set_login_cookie(response, token, user, ip, settings.session_days * 86400)
 
     @app.post("/api/auth/logout")
     def logout(request: Request, response: Response) -> dict:
         token = request.cookies.get(COOKIE_NAME)
         user = auth.user_for_token(token)
-        auth.delete_session(token)
+        guest_id = auth.delete_session(token)
+        if guest_id is not None:
+            pipeline.memory.delete_guest_turns([guest_id])
         response.delete_cookie(COOKIE_NAME, path="/")
         if user:
             audit.record(
@@ -290,6 +359,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         catalog = pipeline.layer.catalog()
         if ROLE_RANK.get(user["role"], 0) >= ROLE_RANK["analyst"]:
             return catalog
+        catalog.pop("governance", None)
+        catalog["dimensions"] = {
+            key: {"label": item["label"]} for key, item in catalog["dimensions"].items()
+        }
         for metric in catalog["metrics"]:
             for field in HIDDEN_METRIC_FIELDS:
                 metric.pop(field, None)
@@ -305,6 +378,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "id": item["session_id"][len(prefix):],
                     "turns": item["turns"],
                     "updated_at": item["updated_at"],
+                    "title": item["title"],
                     "last_question": item["last_question"],
                 }
                 for item in items
@@ -320,7 +394,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for turn in turns:
             view = turn.get("view")
             if view:
-                views.append(_redact(user, dict(view)))
+                views.append(_redact(user, {**view, "session_id": client_id}))
             else:
                 views.append(
                     {
@@ -360,11 +434,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payload: AskRequest, request: Request, user: dict = Depends(current_user)
     ) -> AskResponse:
         ip = _client_ip(request)
-        if not limiter.allow(f"ask:{user['id']}", settings.ask_rate_limit_per_min, 60):
-            raise HTTPException(status_code=429, detail="提问过于频繁，请稍后再试")
-        result = pipeline.ask(
-            payload.question, _scoped_session(user, payload.session_id)
-        )
+        selected = _ask_pipeline(user, ip)
+        try:
+            result = selected.ask(
+                payload.question, _scoped_session(user, payload.session_id)
+            )
+        finally:
+            _finish_guest(user, request.state.auth_token)
         log_trace(payload.question, result)
         _audit_ask(user, ip, payload.question, result, request.state.request_id)
         ops.record_ask(result.get("route", ""), not result.get("error"), result.get("latency_ms", 0))
@@ -377,19 +453,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> StreamingResponse:
         ip = _client_ip(request)
         request_id = request.state.request_id
-        if not limiter.allow(f"ask:{user['id']}", settings.ask_rate_limit_per_min, 60):
-            raise HTTPException(status_code=429, detail="提问过于频繁，请稍后再试")
+        selected = _ask_pipeline(user, ip)
         events: queue.Queue = queue.Queue()
         session_key = _scoped_session(user, payload.session_id)
 
         def sink(event: dict) -> None:
             if ROLE_RANK.get(user["role"], 0) < ROLE_RANK["analyst"]:
-                event = {"type": event.get("type", "node"), "node": event.get("node", "")}
+                event = {
+                    key: value for key, value in event.items()
+                    if key in {"type", "node", "attempt", "ok"}
+                }
             events.put(event)
 
         def worker() -> None:
             try:
-                result = pipeline.ask(payload.question, session_key, sink)
+                try:
+                    result = selected.ask(payload.question, session_key, sink)
+                finally:
+                    _finish_guest(user, request.state.auth_token)
                 log_trace(payload.question, result)
                 _audit_ask(user, ip, payload.question, result, request_id)
                 ops.record_ask(
@@ -408,7 +489,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     detail={"request_id": request_id},
                 )
                 ops.record_ask("error", False, 0)
-                events.put({"type": "error", "message": str(exc)})
+                can_inspect = ROLE_RANK.get(user["role"], 0) >= ROLE_RANK["analyst"]
+                events.put({"type": "error", "message": str(exc) if can_inspect else QUERY_FAILURE})
             finally:
                 events.put(None)
 
@@ -513,6 +595,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with semantic_lock:
                 saved = save_metrics(settings, payload.content)
                 pipeline.reload_semantic()
+                if guest_pipeline is not None:
+                    guest_pipeline.reload_semantic()
                 app.state.metrics = pipeline.metrics
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
