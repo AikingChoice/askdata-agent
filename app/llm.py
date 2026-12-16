@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import date
 
 from .config import Settings
+from .semantic import Analysis
+from .time_ranges import DATE_TERM_RE
 
 SYSTEM_PROMPT = """你是严谨的 SQLite 数据分析师。把用户问题转成一条只读 SELECT。
 
@@ -61,8 +64,71 @@ def clean_sql(text: str) -> str:
 
 
 class MockLLM:
+    """演示模式只为明确支持的问法拼装只读 SQL，仍走同一套校验与执行流程。"""
+
     model = "mock"
     last_usage: dict = {}
+
+    _dimensions = {
+        "channel": ("c.channel_name", "LEFT JOIN dim_channels c ON c.channel_id = o.channel_id"),
+        "region": ("r.region_group", "JOIN dim_regions r ON r.region_id = o.region_id"),
+        "category": (
+            "p.category",
+            "JOIN fact_order_items oi ON oi.order_id = o.order_id "
+            "JOIN dim_products p ON p.product_id = oi.product_id",
+        ),
+    }
+    _expressions = {
+        "gmv": "ROUND(SUM(o.net_amount), 2)",
+        "order_count": "COUNT(DISTINCT o.order_id)",
+        "category_gmv": "ROUND(SUM(oi.amount), 2)",
+        "aov": "ROUND(SUM(o.net_amount) * 1.0 / NULLIF(COUNT(DISTINCT o.order_id), 0), 2)",
+        "refund_amount": "ROUND(SUM(COALESCE(f.refund_amount, 0)), 2)",
+        "refund_rate": "ROUND(SUM(COALESCE(f.refund_amount, 0)) * 1.0 / NULLIF(SUM(o.net_amount), 0), 4)",
+        "net_revenue": "ROUND(SUM(o.net_amount) - SUM(COALESCE(f.refund_amount, 0)), 2)",
+    }
+    _rank = re.compile(r"(?:top|前|最[高低多少]的?)\s*(\d+|[一二三四五六七八九十])", re.I)
+    _phrasing = re.compile(
+        r"渠道|大区|区域|地区|品类|类目|全店|整体|全平台|总计|合计|汇总|"
+        r"分布|分组|拆分|对比|比较|排名|排行|排序|升序|降序|最高|最低|最多|最少|"
+        r"分别|怎么样|如何|哪个|哪些|多少|各自|每个|不同|所有|全部|情况|表现|是什么|"
+        r"你好|请问|帮我|查询|计算|统计|展示|列出|显示|分析|一下|换成|改成|继续|还有|"
+        r"[那该个看再查想问请下呢吗按并与和及每各的有是为分名了把给做出我]"
+        r"|[\s，。？、！：,?!:（）()]+"
+    )
+
+    @classmethod
+    def top_n(cls, question: str) -> int | None:
+        match = cls._rank.search(question)
+        if not match:
+            return None
+        value = match[1]
+        if value.isdigit():
+            return int(value) if len(value) < 4 else 0
+        return "一二三四五六七八九十".index(value) + 1
+
+    @classmethod
+    def clarification(cls, question: str, analysis: Analysis, aliases: dict[str, str]) -> str:
+        dims = set(analysis.dimensions) - {"generic"}
+        metrics = set(analysis.metrics)
+        if len(dims) > 1 or not dims <= cls._dimensions.keys():
+            return "演示模式一次可按渠道、区域或品类中的一个维度统计。请选一个维度。"
+        if "category" in dims and not metrics <= {"category_gmv", "order_count"}:
+            return "演示模式按品类可查销售额和订单数。试试「本月各品类销售额 Top 3」。"
+        # 单独查退款金额按退款日期统计，不能复用退款率的下单日期口径。
+        allowed = cls._expressions.keys() - {"refund_amount"}
+        if not metrics <= allowed or ("category_gmv" in metrics and "category" not in dims):
+            return "演示模式支持 GMV、净收入、订单数、客单价、退款率和品类销售额。也可以询问其他指标的定义。"
+        rank = cls.top_n(question)
+        if rank is not None and (not dims or not 1 <= rank <= 200):
+            return "请指定排名维度和名次，例如「本月各品类销售额 Top 3」。"
+        # 剩余的地名、筛选值、运算等不能悄悄忽略，否则会拿全店总值回答局部问题。
+        remaining = cls._rank.sub("", DATE_TERM_RE.sub("", question.lower()))
+        for alias in sorted(aliases, key=len, reverse=True):
+            remaining = remaining.replace(alias, "")
+        if cls._phrasing.sub("", remaining):
+            return "演示模式暂不支持这种筛选或计算。可以改问「上月各渠道退款率」或「本月各区域 GMV」。"
+        return ""
 
     def generate_sql(
         self,
@@ -72,33 +138,46 @@ class MockLLM:
         previous_sql: str | None = None,
         error: str | None = None,
         examples_text: str = "",
+        *,
+        analysis: dict,
+        period: tuple[date, date],
     ) -> str:
         self.last_usage = {}
-        text = question.lower()
-        if "gmv" in text or "销售额" in text or "成交额" in text:
-            return (
-                "SELECT ROUND(SUM(net_amount), 2) AS gmv "
-                "FROM fact_orders "
-                "WHERE date_id BETWEEN 20261001 AND 20261031 "
-                "AND status <> 'cancelled'"
+        dimension = next((k for k in analysis["dimensions"] if k != "generic"), None)
+        metrics = list(analysis["metrics"])
+        fields, joins = [], []
+        prefix = ""
+        if dimension:
+            column, join = self._dimensions[dimension]
+            joins.append(join)
+            label = column.split(".")[-1]
+            fields.append(f"COALESCE({column}, '未标注') AS {label}")
+            if "refund_rate" in metrics:
+                metrics.extend(["order_count", "gmv", "refund_amount"])
+            if "category_gmv" in metrics:
+                metrics.append("order_count")
+        if {"refund_rate", "net_revenue"}.intersection(metrics):
+            prefix = (
+                "WITH refunds AS (SELECT order_id, SUM(refund_amount) AS refund_amount "
+                "FROM fact_refunds GROUP BY order_id) "
             )
-        if "订单数" in text or "单量" in text:
-            return (
-                "SELECT COUNT(DISTINCT order_id) AS order_count "
-                "FROM fact_orders "
-                "WHERE date_id BETWEEN 20261001 AND 20261031 "
-                "AND status <> 'cancelled'"
-            )
-        if "退款率" in text:
-            return (
-                "SELECT ROUND(SUM(r.refund_amount) * 1.0 / "
-                "NULLIF(SUM(CASE WHEN o.status <> 'cancelled' THEN o.net_amount ELSE 0 END), 0), 4) "
-                "AS refund_rate "
-                "FROM fact_orders o "
-                "LEFT JOIN fact_refunds r ON r.order_id = o.order_id "
-                "WHERE o.date_id BETWEEN 20261001 AND 20261031"
-            )
-        return "SELECT 1 AS ok"
+            joins.append("LEFT JOIN refunds f ON f.order_id = o.order_id")
+        for key in dict.fromkeys(metrics):
+            fields.append(f"{self._expressions[key]} AS {key}")
+        start, end = period
+        sql = (
+            f"{prefix}SELECT {', '.join(fields)} FROM fact_orders o "
+            f"{' '.join(joins)} WHERE o.status <> 'cancelled' "
+            f"AND o.date_id BETWEEN {start:%Y%m%d} AND {end:%Y%m%d}"
+        )
+        if dimension:
+            order = "ASC" if re.search(r"最低|最少|升序", question) else "DESC"
+            sql += f" GROUP BY {column} ORDER BY {metrics[0]} {order}, {column} IS NULL, {column}"
+            if limit := self.top_n(question):
+                sql += f" LIMIT {limit}"
+        else:
+            sql += " HAVING COUNT(*) > 0"
+        return sql
 
     def classify_intent(self, question: str, metrics_text: str = "") -> dict:
         self.last_usage = {}

@@ -1,6 +1,53 @@
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
+
+DATE_TERM_RE = re.compile(
+    r"(?<!\d)(?:\d{4}\s*年\s*)?\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?"
+    r"|(?<!\d)\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)"
+    r"|(?<!\d)\d{8}(?!\d)"
+    r"|上月同期|去年上月|去年同月|上个月|这个月|上月|本月|上周|本周|昨天|今天"
+    r"|上季度|本季度|最?近\s*\d+\s*天|今年|去年|[同环]比|至今|q[1-4]|季度|年|月|日|周",
+    re.IGNORECASE,
+)
+
+
+def detect_time_terms(text: str) -> list[str]:
+    # 保留完整的月份和日期，供追问继承。例如“10 月”不能只留下一个“月”。
+    return [re.sub(r"\s+", "", term) for term in DATE_TERM_RE.findall(text)]
+
+
+def resolve_date_range(as_of: date, terms: list[str]) -> tuple[date, date] | None:
+    """只解析可确定的单个闭区间。多期对比等复杂请求交给模型。"""
+    if len(terms) != 1:
+        return None
+    term = {"上个月": "上月", "这个月": "本月"}.get(terms[0], terms[0])
+    for name, value in build_time_ranges(as_of).items():
+        if name.split("（")[0] == term:
+            start, end = value.split("..")
+            return date.fromisoformat(start), date.fromisoformat(end)
+    recent = re.fullmatch(r"最?近(\d{1,3})天", term)
+    if recent and int(recent[1]):
+        return as_of - timedelta(days=int(recent[1]) - 1), as_of
+    if term in ("今年", "去年"):
+        year = as_of.year - (term == "去年")
+        return date(year, 1, 1), min(date(year, 12, 31), as_of)
+    try:
+        if re.fullmatch(r"\d{8}", term):
+            start = date.fromisoformat(term)
+            return (start, start) if start <= as_of else None
+        normalized = term.replace("年", "-").replace("月", "-").rstrip("日号-")
+        match = re.fullmatch(r"(?:(\d{4})-)?(\d{1,2})(?:-(\d{1,2}))?", normalized)
+        if not match:
+            return None
+        year, month, day = match.groups()
+        start = date(int(year or as_of.year), int(month), int(day or 1))
+        if start > as_of:
+            return None
+        return start, start if day else min(_month_end(start), as_of)
+    except ValueError:
+        return None
 
 
 def _fmt(value: date) -> str:

@@ -2,11 +2,45 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 import sqlglot
 from sqlglot import exp
 
 from .hybrid import HybridIndex
+
+
+def sql_date_range(sql: str) -> tuple[date, date] | None:
+    """从最终 SQL 中识别一个明确的日期闭区间，不用问题中的期望值冒充执行范围。"""
+    tree = sqlglot.parse_one(sql, read="sqlite")
+    bounds: dict[str, date] = {}
+    dates = {"date_id", "refund_date_id", "register_date_id"}
+    for where in tree.find_all(exp.Where):
+        for cond in where.find_all(exp.Between, exp.EQ, exp.GTE, exp.GT, exp.LTE, exp.LT):
+            if not isinstance(cond.this, exp.Column) or cond.this.name.lower() not in dates:
+                continue
+            if cond.find_ancestor(exp.Or, exp.Not, exp.Where) is not where:
+                return None
+            if isinstance(cond, exp.Between):
+                values = {"start": cond.args["low"], "end": cond.args["high"]}
+            elif isinstance(cond, exp.EQ):
+                values = {"start": cond.expression, "end": cond.expression}
+            else:
+                key = "start" if isinstance(cond, (exp.GT, exp.GTE)) else "end"
+                values = {key: cond.expression}
+            for key, value in values.items():
+                if key in bounds or not isinstance(value, exp.Literal):
+                    return None
+                try:
+                    day = date.fromisoformat(str(value.this))
+                    if isinstance(cond, exp.GT):
+                        day += timedelta(days=1)
+                    if isinstance(cond, exp.LT):
+                        day -= timedelta(days=1)
+                except (ValueError, OverflowError):
+                    return None
+                bounds[key] = day
+    return (bounds["start"], bounds["end"]) if len(bounds) == 2 else None
 
 
 @dataclass(frozen=True)
@@ -226,6 +260,8 @@ class SemanticLayer:
         metric_keys: list[str],
         dimension_keys: list[str] | None = None,
         question: str = "",
+        expected_period: tuple[date, date] | None = None,
+        actual_period: tuple[date, date] | None = None,
     ) -> list[CaliberIssue]:
         contracts = [self.metrics[key] for key in metric_keys if key in self.metrics]
         if not sql:
@@ -293,7 +329,23 @@ class SemanticLayer:
 
         issues.extend(self._check_cost_proration(tree, contracts))
         issues.extend(self._check_dimension_values(tree))
-        issues.extend(self._check_dimensions(tree, dimension_keys or []))
+        issues.extend(self._check_dimensions(tree, dimension_keys or [], question))
+        if expected_period:
+            # 复杂同比、条件聚合等表达式不能简单推断区间；可确定的错误必须修复。
+            date_columns = {
+                "date_id", "refund_date_id", "register_date_id", "date_value",
+                "year_num", "month_num", "quarter_num", "week_num",
+            }
+            has_filter = any(
+                col.name.lower() in date_columns and col.find_ancestor(exp.Where, exp.If, exp.Having)
+                for col in tree.find_all(exp.Column)
+            )
+            if (actual_period and actual_period != expected_period) or not has_filter:
+                start, end = expected_period
+                issues.append(CaliberIssue(
+                    "date", "date_range_mismatch",
+                    f"应按指定时间范围过滤：{start:%Y%m%d} 至 {end:%Y%m%d}", True,
+                ))
         return issues
 
     def _check_dimension_values(self, tree) -> list[CaliberIssue]:
@@ -376,11 +428,12 @@ class SemanticLayer:
                 ]
         return []
 
-    def _check_dimensions(self, tree, dimension_keys: list[str]) -> list[CaliberIssue]:
-        group = tree.find(exp.Group)
-        if not group:
-            return []
-        grouped = {column.name.lower() for column in group.find_all(exp.Column)}
+    def _check_dimensions(self, tree, dimension_keys: list[str], question: str) -> list[CaliberIssue]:
+        grouped = {
+            column.name.lower()
+            for group in tree.find_all(exp.Group)
+            for column in group.find_all(exp.Column)
+        }
         issues: list[CaliberIssue] = []
         for key in dimension_keys:
             if key == "date":
@@ -390,12 +443,23 @@ class SemanticLayer:
                 continue
             name = column.split(".")[-1].lower()
             if name not in grouped:
+                # 指定单个取值（如“官网 GMV”）只须过滤；明确要求分组时禁止用总数替代。
+                label = self.dimensions[key].get("label", "")
+                explicit = label and re.search(
+                    rf"(?:各个?|按|不同|哪个|每个){re.escape(label)}|{re.escape(label)}(?:对比|排名|分组)",
+                    question,
+                )
+                filtered = any(
+                    col.name.lower() == name and col.find_ancestor(exp.Where)
+                    for col in tree.find_all(exp.Column)
+                )
+                hard = bool(explicit) or (not grouped and not filtered)
                 issues.append(
                     CaliberIssue(
                         key,
                         "dimension_not_grouped",
                         f"维度 {key} 需要按 {column} 分组（当前 GROUP BY 未包含）",
-                        False,
+                        hard,
                     )
                 )
         return issues

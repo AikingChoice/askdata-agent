@@ -20,6 +20,8 @@ class AskResponse(BaseModel):
     analysis: dict[str, Any] = Field(default_factory=dict)
     metric_keys: list[str] = Field(default_factory=list)
     selected_tables: list[str] = Field(default_factory=list)
+    used_tables: list[str] = Field(default_factory=list)
+    date_range: dict[str, str] | None = None
     raw_sql: str = ""
     sql: str | None = None
     guard_ok: bool = False

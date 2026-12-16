@@ -103,7 +103,7 @@ def guard_sql(
 
     return GuardResult(
         True,
-        sql=tree.sql(dialect="sqlite"),
+        sql=tree.sql(dialect="sqlite", pretty=True),
         reason="ok",
         tables=used,
     )

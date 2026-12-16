@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from .semantic_layer import SemanticLayer
+from .time_ranges import detect_time_terms
 
 INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
 INJECTION_RE = re.compile(
@@ -42,15 +43,12 @@ UNSUPPORTED_TERMS = (
 )
 RECENT_TERMS = ("最近", "近来", "现在", "目前")
 SALES_TERMS = ("销售", "业绩", "情况", "怎么样")
-TIME_TERMS = (
-    "上月", "上个月", "本月", "这个月", "上周", "本周", "昨天", "今天",
-    "本季度", "季度", "q1", "q2", "q3", "q4", "年", "月", "日", "周",
-    "同比", "环比", "连续", "至今", "去年",
-)
 DIMENSION_HINTS = {
-    "region": ("区域", "大区", "华东", "华北", "华南", "华中", "西南", "西北", "东北", "省", "城市"),
+    "region": ("区域", "地区", "大区", "华东", "华北", "华南", "华中", "西南", "西北", "东北", "省"),
+    "city": ("城市",),
     "channel": ("渠道", "app", "官网", "小程序", "线下", "电商平台"),
-    "category": ("品类", "商品", "品牌"),
+    "category": ("品类", "类目", "商品"),
+    "brand": ("品牌",),
     "customer": ("客户", "新客", "老客", "复购客户", "用户"),
     "campaign": ("活动", "营销"),
     "sales_rep": ("销售员", "销售代表", "销售负责", "负责人"),
@@ -92,19 +90,6 @@ def is_refusal(question: str) -> bool:
         or any(term in text for term in PII_TERMS)
         or any(term in text for term in UNSUPPORTED_TERMS)
     )
-
-
-def detect_time_terms(text: str) -> list[str]:
-    lowered = text.lower()
-    found = [term for term in TIME_TERMS if term in lowered]
-    filtered = [
-        term for term in found if not any(term != other and term in other for other in found)
-    ]
-    ordered: list[str] = []
-    for term in filtered:
-        if term not in ordered:
-            ordered.append(term)
-    return ordered
 
 
 def detect_dimensions(text: str) -> list[str]:
@@ -154,6 +139,8 @@ def analyze_question(
         return Analysis("knowledge", reason="metric_catalog", answer="")
 
     matched = layer.match(text)
+    if not matched and re.search(r"(?:品类|类目)\s*(?:top\s*\d+|前[一二三四五六七八九十\d]+)", text):
+        matched = ["category_gmv"]
     stripped = LEAD_IN_RE.sub("", text).strip()
     short_definition = (
         DEFINITION_SHORT_RE.match(stripped) or DEFINITION_WHAT_RE.match(stripped)

@@ -12,15 +12,16 @@ from .config import Settings
 from .exemplars import ExemplarIndex, format_exemplars, load_exemplars
 from .executor import execute_readonly
 from .followup import resolve_followup
+from .llm import MockLLM
 from .memory import ConversationStore
 from .metrics import load_metrics
 from .schema_catalog import format_schema
 from .result_shape import pivot_months, wants_month_pivot
 from .schema_retrieval import retrieve_tables
 from .semantic import Analysis, analyze_question
-from .semantic_layer import SemanticLayer
+from .semantic_layer import SemanticLayer, sql_date_range
 from .sql_guard import guard_sql
-from .time_ranges import build_time_ranges, format_time_ranges
+from .time_ranges import build_time_ranges, format_time_ranges, resolve_date_range
 
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MAX_DIMENSION_VALUES = 500
@@ -34,6 +35,9 @@ class AskState(TypedDict, total=False):
     answer: str
     analysis: dict
     selected_tables: list[str]
+    used_tables: list[str]
+    expected_period: tuple[date, date] | None
+    date_range: dict[str, str] | None
     schema_text: str
     metrics_text: str
     examples_text: str
@@ -197,6 +201,21 @@ class AskPipeline:
         if fallback:
             analysis, call, applied = fallback
             calls = [call]
+        period = None
+        if analysis.route == "sql":
+            demo = isinstance(self.llm, MockLLM)
+            if demo and not analysis.time_range:
+                analysis.time_range = ["上月"]
+            period = resolve_date_range(date.fromisoformat(self.as_of), analysis.time_range)
+            if demo:
+                reason = self.llm.clarification(state["question"], analysis, self.layer.aliases)
+                if period is None:
+                    reason = (
+                        f"演示库数据截至 {self.as_of}，请选择一个有效统计周期，"
+                        "例如「上月各渠道退款率」或「本月 GMV」。"
+                    )
+                if reason:
+                    analysis = Analysis("clarify", reason="demo_scope", answer=reason)
         span = self._span(
             "analyze",
             started,
@@ -206,10 +225,15 @@ class AskPipeline:
             **({"fallback_applied": True} if applied else {}),
         )
         self._emit(state, {"type": "node", "node": "analyze", "route": analysis.route})
+        details = analysis.as_dict()
+        if analysis.route == "sql" and isinstance(self.llm, MockLLM):
+            # 前端仅在拿到全部分组时才能按金额重算全店退款率。
+            details["top_n"] = self.llm.top_n(question)
         return {
             "route": analysis.route,
             "answer": analysis.answer,
-            "analysis": analysis.as_dict(),
+            "analysis": details,
+            "expected_period": period,
             "metric_keys": analysis.metrics,
             "trace": self._trace(state, "analyze"),
             "spans": [span],
@@ -308,6 +332,9 @@ class AskPipeline:
         dimensions = analysis.get("dimensions", [])
         time_range = analysis.get("time_range", [])
         contract_text = self.layer.prompt_contract(metric_keys, dimensions, time_range)
+        if period := state.get("expected_period"):
+            start, end = period
+            contract_text += f"\n本次统计范围（含首尾）：{start:%Y%m%d} 至 {end:%Y%m%d}。"
         related = [
             key for key in self.layer.retrieve(question, k=3) if key not in metric_keys
         ]
@@ -349,6 +376,9 @@ class AskPipeline:
         error = state.get("last_error") or None
         started = time.perf_counter()
         try:
+            demo_args = {}
+            if isinstance(self.llm, MockLLM):
+                demo_args = {"analysis": state["analysis"], "period": state["expected_period"]}
             raw_sql = self.llm.generate_sql(
                 state.get("resolved_question") or state["question"],
                 state["schema_text"],
@@ -356,6 +386,7 @@ class AskPipeline:
                 previous_sql=previous_sql,
                 error=error,
                 examples_text=state.get("examples_text", ""),
+                **demo_args,
             )
         except Exception as exc:
             message = f"LLM error: {exc}"
@@ -395,6 +426,7 @@ class AskPipeline:
 
     def _guard(self, state: AskState) -> dict:
         started = time.perf_counter()
+        self._emit(state, {"type": "node", "node": "guard"})
         raw_sql = state.get("raw_sql", "")
         if not raw_sql and state.get("error"):
             reason = state["error"]
@@ -421,7 +453,11 @@ class AskPipeline:
         metric_keys = state.get("metric_keys", [])
         dimensions = state.get("analysis", {}).get("dimensions", [])
         question = state.get("resolved_question") or state["question"]
-        issues = self.layer.check(result.sql, metric_keys, dimensions, question=question)
+        period = sql_date_range(result.sql)
+        issues = self.layer.check(
+            result.sql, metric_keys, dimensions, question=question,
+            expected_period=state.get("expected_period"), actual_period=period,
+        )
         hard = [issue for issue in issues if issue.hard]
         if hard:
             reason = "口径校验失败：" + "；".join(issue.message for issue in hard)
@@ -438,6 +474,11 @@ class AskPipeline:
             "guard_ok": True,
             "guard_reason": result.reason,
             "sql": result.sql,
+            "used_tables": result.tables,
+            "date_range": (
+                {"start": period[0].isoformat(), "end": period[1].isoformat()}
+                if period else None
+            ),
             "last_error": "",
             "error": None,
             "caliber_issues": [issue.as_dict() for issue in issues],
@@ -476,6 +517,7 @@ class AskPipeline:
         }
 
     def _repair(self, state: AskState) -> dict:
+        self._emit(state, {"type": "node", "node": "repair"})
         return {
             "trace": self._trace(state, "repair"),
             "spans": [{"name": "repair", "ms": 0}],
@@ -560,6 +602,8 @@ class AskPipeline:
             "analysis": result.get("analysis", {}),
             "metric_keys": result.get("metric_keys", []),
             "selected_tables": result.get("selected_tables", []),
+            "used_tables": result.get("used_tables", []) if not error else [],
+            "date_range": result.get("date_range") if not error else None,
             "raw_sql": result.get("raw_sql", ""),
             "sql": result.get("sql"),
             "guard_ok": bool(result.get("guard_ok", False)),
