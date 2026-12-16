@@ -1186,7 +1186,7 @@
     if(data.route==="clarify"&&data.analysis?.reason==="sales_caliber") qs=[];
     else if (data.route==="sql"&&!data.error) {
       if(key==="category_gmv")qs=[other+"各品类销售额 Top 3",time+" GMV 是多少？","品类销售额怎么算的？"];
-      else if(key==="refund_rate")qs=["那"+other+"呢？",cols.includes("channel_name")?"按区域看":"按渠道看","退款率怎么算的？"];
+      else if(key==="refund_rate")qs=cols.includes("channel_name")?["今年各区域退款率","上月各渠道 GMV","退款率怎么算的？"]:cols.includes("region_group")?[demoQuestion,"本月各品类销售额 Top 3","退款率怎么算的？"]:[demoQuestion,"今年各区域退款率","退款率怎么算的？"];
       else if(key==="gmv")qs=["那"+other+"呢？",cols.includes("channel_name")?"那各区域呢？":"那各渠道呢？",time+"净收入是多少？"];
       else if(key==="order_count"||key==="net_revenue"||key==="aov")qs=["那"+other+"呢？",cols.includes("region_group")?"按渠道看":"按区域看",time+" GMV 是多少？"];
     }
