@@ -177,6 +177,35 @@ class SemanticLayer:
     def contract(self, key: str) -> MetricContract | None:
         return self.metrics.get(key)
 
+    def required_tables(
+        self,
+        metric_keys: list[str] | tuple[str, ...],
+        dimension_keys: list[str] | tuple[str, ...] | None = None,
+        time_range: list[str] | tuple[str, ...] | None = None,
+    ) -> list[str]:
+        """从已绑定的指标与维度契约中提取确定性必需表，供选表阶段优先置顶。"""
+        tables: list[str] = []
+
+        def add(name: str | None) -> None:
+            if name and name not in tables:
+                tables.append(name)
+
+        for key in metric_keys:
+            contract = self.metrics.get(key)
+            if contract:
+                for table in contract.source_tables:
+                    add(table)
+        for dim in dimension_keys or ():
+            info = self.dimensions.get(dim)
+            if not info and dim == "customer":
+                info = self.dimensions.get("customer_segment")
+            if info:
+                add(info.get("table"))
+        if time_range:
+            date_info = self.dimensions.get("date") or {}
+            add(date_info.get("table"))
+        return tables
+
     def metric_documents(self) -> list[tuple[str, str]]:
         documents = []
         for contract in self.metrics.values():

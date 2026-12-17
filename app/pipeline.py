@@ -321,16 +321,18 @@ class AskPipeline:
     def _retrieve(self, state: AskState) -> dict:
         started = time.perf_counter()
         question = state.get("resolved_question") or state["question"]
+        metric_keys = state.get("metric_keys", [])
+        analysis = state.get("analysis", {})
+        dimensions = analysis.get("dimensions", [])
+        time_range = analysis.get("time_range", [])
+        required = self.layer.required_tables(metric_keys, dimensions, time_range)
         selected = retrieve_tables(
             question,
             self.schema,
             top_k=self.settings.retrieval_top_k,
             mode=self.settings.retrieval_mode,
+            required_tables=required,
         )
-        metric_keys = state.get("metric_keys", [])
-        analysis = state.get("analysis", {})
-        dimensions = analysis.get("dimensions", [])
-        time_range = analysis.get("time_range", [])
         contract_text = self.layer.prompt_contract(metric_keys, dimensions, time_range)
         if period := state.get("expected_period"):
             start, end = period

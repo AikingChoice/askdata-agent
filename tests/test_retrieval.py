@@ -45,3 +45,41 @@ def test_empty_query_falls_back():
     schema = get_schema()
     selected = retrieve_tables("随便问问", schema, top_k=6)
     assert selected
+
+
+def test_required_tables_seed_prevents_missing_product_table_at_k5():
+    from app.metrics import load_metrics
+    from app.semantic import analyze_question
+    from app.semantic_layer import SemanticLayer
+
+    settings = Settings()
+    schema = load_schema(settings.db_path)
+    metrics = load_metrics(settings.metrics_path)
+    layer = SemanticLayer(metrics)
+    question = "上月毛利率是多少？"
+    analysis = analyze_question(question, metrics, layer)
+    required = layer.required_tables(
+        analysis.metrics, analysis.dimensions, analysis.time_range
+    )
+    selected = retrieve_tables(
+        question, schema, top_k=5, mode="hybrid", required_tables=required
+    )
+    assert set(selected) == {
+        "fact_orders",
+        "fact_order_items",
+        "dim_products",
+        "fact_refunds",
+        "dim_dates",
+    }
+
+
+def test_required_tables_ignores_unknown_names():
+    schema = get_schema()
+    selected = retrieve_tables(
+        "上月 GMV 是多少？",
+        schema,
+        top_k=5,
+        required_tables=["nonexistent_table", "fact_orders"],
+    )
+    assert "nonexistent_table" not in selected
+    assert selected[0] == "fact_orders"

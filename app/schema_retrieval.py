@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from .hybrid import BM25, HybridIndex, tokenize  # noqa: F401
 from .schema_catalog import KEYWORDS, TABLE_DESCRIPTIONS, select_tables
 
@@ -47,7 +49,13 @@ def retrieve_tables(
     expand: bool = True,
     retriever: BM25Retriever | None = None,
     mode: str = "hybrid",
+    required_tables: Sequence[str] | None = None,
 ) -> list[str]:
+    selected: list[str] = []
+    for table in required_tables or ():
+        if table in schema and table not in selected:
+            selected.append(table)
+
     if mode == "bm25":
         retriever = retriever or BM25Retriever(schema)
         hits = retriever.search(question, k=top_k)
@@ -55,10 +63,9 @@ def retrieve_tables(
     else:
         index = HybridIndex(table_documents(schema))
         seeds = [hit.doc_id for hit in index.search(question, k=top_k, mode=mode)]
-    if not seeds:
+    if not seeds and not selected:
         return select_tables(question, schema, limit=top_k)
 
-    selected: list[str] = []
     for table in seeds:
         if table not in selected:
             selected.append(table)

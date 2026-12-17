@@ -10,8 +10,11 @@ import re
 from pathlib import Path
 
 from app.config import Settings
+from app.metrics import load_metrics
 from app.schema_catalog import load_schema, select_tables
 from app.schema_retrieval import BM25Retriever, retrieve_tables
+from app.semantic import analyze_question
+from app.semantic_layer import SemanticLayer
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "docs" / "questions.md"
@@ -60,8 +63,29 @@ def hybrid_fk_tables(question: str, schema: dict, k: int, retriever=None) -> lis
     return retrieve_tables(question, schema, top_k=k, retriever=retriever, mode="hybrid")
 
 
+def make_semantic_hybrid_fk(metrics: dict, layer: SemanticLayer):
+    def _retrieve(question: str, schema: dict, k: int, retriever=None) -> list[str]:
+        analysis = analyze_question(question, metrics, layer)
+        required = layer.required_tables(
+            analysis.metrics, analysis.dimensions, analysis.time_range
+        )
+        return retrieve_tables(
+            question,
+            schema,
+            top_k=k,
+            retriever=retriever,
+            mode="hybrid",
+            required_tables=required,
+        )
+
+    return _retrieve
+
+
 def main() -> None:
-    schema = load_schema(Settings().db_path)
+    settings = Settings()
+    schema = load_schema(settings.db_path)
+    metrics = load_metrics(settings.metrics_path)
+    layer = SemanticLayer(metrics)
     retriever = BM25Retriever(schema)
     records, skipped = parse_questions()
     with_tables = [record for record in records if record[2]]
@@ -71,6 +95,7 @@ def main() -> None:
         ("bm25", bm25_tables),
         ("bm25_fk", bm25_fk_tables),
         ("hybrid_fk", hybrid_fk_tables),
+        ("semantic_hybrid_fk", make_semantic_hybrid_fk(metrics, layer)),
     ]
 
     summary = {}
@@ -92,9 +117,9 @@ def main() -> None:
     lines = [
         "# AskData D4 Schema 检索评估",
         "",
-        f"> 日期：2026-11-06",
+        f"> 日期：2026-12-17",
         f"> 问题总数：{len(records)}（有表期望 {len(with_tables)}，对抗/无表期望跳过 {skipped}）",
-        "> 方法：keyword baseline / BM25 / BM25 + 外键图 / BM25+TF-IDF 向量 RRF + 外键图",
+        "> 方法：keyword baseline / BM25 / BM25 + 外键图 / BM25+TF-IDF 向量 RRF + 外键图 / 语义层必需表 + 混合检索 + 外键图",
         "",
         "## 1. 汇总",
         "",
