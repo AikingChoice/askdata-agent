@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 DATE_TERM_RE = re.compile(
     r"(?<!\d)(?:\d{4}\s*年\s*)?\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?"
+    r"|(?<!\d)\d{4}\s*年(?!\s*\d{1,2}\s*月)"
     r"|(?<!\d)\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)"
     r"|(?<!\d)\d{8}(?!\d)"
     r"|上月同期|去年上月|去年同月|上个月|这个月|上月|本月|上周|本周|昨天|今天"
@@ -32,6 +33,12 @@ def resolve_date_range(as_of: date, terms: list[str]) -> tuple[date, date] | Non
         return as_of - timedelta(days=int(recent[1]) - 1), as_of
     if term in ("今年", "去年"):
         year = as_of.year - (term == "去年")
+        return date(year, 1, 1), min(date(year, 12, 31), as_of)
+    year_only = re.fullmatch(r"(\d{4})年", term)
+    if year_only:
+        year = int(year_only[1])
+        if year > as_of.year:
+            return None
         return date(year, 1, 1), min(date(year, 12, 31), as_of)
     try:
         if re.fullmatch(r"\d{8}", term):

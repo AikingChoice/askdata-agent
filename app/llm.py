@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from .config import Settings
 from .semantic import Analysis
@@ -34,12 +35,14 @@ SYSTEM_PROMPT = """你是严谨的 SQLite 数据分析师。把用户问题转�
 19. 毛利率/净收入同时用到订单明细与退款时，先分别按 order_id 聚合，再 JOIN 汇总；不要在同一层同时 JOIN 明细和退款后直接 SUM，会把退款金额按明细行数放大。
 20. 中位数：SQLite 没有 MEDIAN/PERCENTILE_CONT；用 ROW_NUMBER() OVER (PARTITION BY ... ORDER BY 值) 加 COUNT(*) 取中间行；偶数个时取中间两行的平均（rn IN ((cnt+1)/2,(cnt+2)/2)）。AVG 是平均数，不满足“中位数”。
 21. 客单价中位数 = 各订单金额的中位数（先按订单算金额，再按维度取中位数），不是“渠道平均客单价”的中位数。
+22. 当用户追问“原因/为什么某指标高/销量最好商品”时，查询支撑归因的明细分布（如退款原因分布、商品销量或销售额排名），保持只读 SELECT 与标准口径。
+23. 按月统计趋势时，将年月拼成单个文本列（例如 `printf('%04d-%02d', d.year_num, d.month_num) AS month`），只返回时间列和指标列，方便直接绘制趋势折线图。
 """
 
 INTENT_PROMPT = """你是数据问数助手的意图分类器。只输出一个 JSON 对象，不要解释。
 可选意图：
 - definition：询问某个指标的定义、口径或计算方式
-- query：想查询具体数据（即使缺少时间或维度）
+- query：想查询具体数据（即使缺少时间或维度；口语如“销量/卖得最好/畅销”可映射到 category_gmv、order_count 或 gmv）
 - out_of_scope：与当前数据指标无关（闲聊、天气、其他领域）
 - unsupported：询问当前数据源不存在的指标或字段
 
@@ -92,8 +95,8 @@ class MockLLM:
         r"渠道|大区|区域|地区|品类|类目|全店|整体|全平台|总计|合计|汇总|"
         r"分布|分组|拆分|对比|比较|排名|排行|排序|升序|降序|最高|最低|最多|最少|"
         r"分别|怎么样|如何|哪个|哪些|多少|各自|每个|不同|所有|全部|情况|表现|是什么|"
-        r"你好|请问|帮我|查询|计算|统计|展示|列出|显示|分析|一下|换成|改成|继续|还有|"
-        r"[那该个看再查想问请下呢吗按并与和及每各的有是为分名了把给做出我]"
+        r"你好|您好|请问|麻烦|帮忙|帮我|查询|计算|统计|展示|列出|显示|分析|一下|换成|改成|继续|还有|"
+        r"[那该个看再查拉想问请下呢吗吧呀呗按并与和及每各的有是为分名了把给做出我]"
         r"|[\s，。？、！：,?!:（）()]+"
     )
 
@@ -185,12 +188,43 @@ class MockLLM:
 
 
 class OpenAICompatLLM:
-    def __init__(self, api_key: str, base_url: str, model: str, timeout: float):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        timeout: float,
+        *,
+        max_retries: int = 2,
+        reasoning_effort: str | None = None,
+    ):
         from openai import OpenAI
 
         self.model = model
-        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
-        self.last_usage: dict = {}
+        self.reasoning_effort = reasoning_effort
+        self.client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            max_retries=max_retries,
+        )
+        self._local = threading.local()
+
+    @property
+    def last_usage(self) -> dict:
+        return getattr(self._local, "last_usage", {})
+
+    @last_usage.setter
+    def last_usage(self, value: dict) -> None:
+        self._local.last_usage = value
+
+    @property
+    def last_model(self) -> str:
+        return getattr(self._local, "last_model", self.model)
+
+    @last_model.setter
+    def last_model(self, value: str) -> None:
+        self._local.last_model = value
 
     def generate_sql(
         self,
@@ -200,6 +234,7 @@ class OpenAICompatLLM:
         previous_sql: str | None = None,
         error: str | None = None,
         examples_text: str = "",
+        history_text: str = "",
     ) -> str:
         repair_note = ""
         if previous_sql and error:
@@ -210,30 +245,41 @@ class OpenAICompatLLM:
         examples_block = (
             f"\n<examples>\n{examples_text}\n</examples>\n" if examples_text else ""
         )
+        history_block = (
+            f"\n<conversation_history>\n{history_text}\n</conversation_history>\n"
+            if history_text
+            else ""
+        )
         user_prompt = (
             f"问题：{question}\n\n"
             f"<schema>\n{schema_text}\n</schema>\n\n"
             f"<metrics>\n{metrics_text}\n</metrics>\n"
-            f"{examples_block}\n"
+            f"{examples_block}"
+            f"{history_block}\n"
             "请只输出一条 SQLite SELECT。"
             f"{repair_note}"
         )
         started = time.perf_counter()
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
+        kwargs: dict = {
+            "model": self.model,
+            "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            temperature=0,
-            max_tokens=8000,
-        )
+            "temperature": 0,
+            "max_tokens": 4096,
+        }
+        if self.reasoning_effort:
+            kwargs["reasoning_effort"] = self.reasoning_effort
+        response = self.client.chat.completions.create(**kwargs)
         usage = getattr(response, "usage", None)
+        self.last_model = self.model
         self.last_usage = {
             "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
             "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
             "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
             "ms": int((time.perf_counter() - started) * 1000),
+            "model": self.model,
         }
         content = response.choices[0].message.content or ""
         sql = clean_sql(content)
@@ -257,11 +303,13 @@ class OpenAICompatLLM:
             max_tokens=300,
         )
         usage = getattr(response, "usage", None)
+        self.last_model = self.model
         self.last_usage = {
             "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
             "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
             "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
             "ms": int((time.perf_counter() - started) * 1000),
+            "model": self.model,
         }
         content = response.choices[0].message.content or ""
         match = re.search(r"\{.*\}", content, re.DOTALL)
@@ -275,6 +323,233 @@ class OpenAICompatLLM:
             "intent": str(data.get("intent", "")).strip().lower(),
             "metric": data.get("metric") or None,
         }
+
+
+class _DailyBudget:
+    """按东八区自然日重置的线程安全调用计数器。"""
+
+    _TZ = timezone(timedelta(hours=8))
+
+    def __init__(self, limit: int):
+        self.limit = max(0, int(limit))
+        self._lock = threading.Lock()
+        self._day = self._today()
+        self._count = 0
+
+    def _today(self) -> str:
+        return datetime.now(self._TZ).strftime("%Y-%m-%d")
+
+    def consume(self) -> bool:
+        if self.limit <= 0:
+            return False
+        with self._lock:
+            today = self._today()
+            if today != self._day:
+                self._day = today
+                self._count = 0
+            if self._count >= self.limit:
+                return False
+            self._count += 1
+            return True
+
+    def status(self) -> dict[str, int | str]:
+        with self._lock:
+            today = self._today()
+            if today != self._day:
+                self._day = today
+                self._count = 0
+            return {"day": self._day, "used": self._count, "limit": self.limit}
+
+
+class GeminiPoolLLM:
+    """Gemini 免费层多级弹性模型池：
+
+    1. 主力池：gemini-3.5-flash-lite (500 RPD) -> 备池 gemini-3.1-flash-lite (500 RPD)
+    2. 修复升阶：仅当 SQL 校验/执行失败触发 repair 时，按每日上限升阶至 gemini-4-hydrogen (low)
+    3. 限流熔断：单模型 429 自动冷却 60s 毫秒级切换；总配额耗尽可平滑降级至只读 MockLLM
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        allow_mock_fallback: bool = True,
+        primary_clients: list[OpenAICompatLLM] | None = None,
+        repair_client: OpenAICompatLLM | None = None,
+    ):
+        self.model = settings.gemini_model
+        self.allow_mock_fallback = allow_mock_fallback
+        self._mock = MockLLM()
+        self._local = threading.local()
+        self._cooldowns: dict[str, float] = {}
+        self._cooldown_lock = threading.Lock()
+        self.daily_budget = _DailyBudget(settings.gemini_daily_limit)
+        self.repair_budget = _DailyBudget(settings.gemini_repair_daily_limit)
+
+        if primary_clients is not None:
+            self.primary_clients = list(primary_clients)
+        else:
+            models = [settings.gemini_model]
+            if (
+                settings.gemini_fallback_model
+                and settings.gemini_fallback_model not in models
+            ):
+                models.append(settings.gemini_fallback_model)
+            self.primary_clients = [
+                OpenAICompatLLM(
+                    settings.gemini_api_key,
+                    settings.gemini_base_url,
+                    m,
+                    settings.timeout_seconds,
+                    max_retries=0,
+                )
+                for m in models
+                if m
+            ]
+
+        if repair_client is not None:
+            self.repair_client = repair_client
+        elif settings.gemini_repair_model and settings.gemini_repair_daily_limit > 0:
+            self.repair_client = OpenAICompatLLM(
+                settings.gemini_api_key,
+                settings.gemini_base_url,
+                settings.gemini_repair_model,
+                settings.timeout_seconds,
+                max_retries=0,
+                reasoning_effort=settings.gemini_repair_reasoning_effort or None,
+            )
+        else:
+            self.repair_client = None
+
+    @property
+    def last_usage(self) -> dict:
+        return getattr(self._local, "last_usage", {})
+
+    @last_usage.setter
+    def last_usage(self, value: dict) -> None:
+        self._local.last_usage = value
+
+    @property
+    def last_model(self) -> str:
+        return getattr(self._local, "last_model", self.model)
+
+    @last_model.setter
+    def last_model(self, value: str) -> None:
+        self._local.last_model = value
+
+    def _is_cooling(self, model_name: str) -> bool:
+        with self._cooldown_lock:
+            until = self._cooldowns.get(model_name, 0.0)
+            return time.monotonic() < until
+
+    def _mark_cooldown(self, model_name: str, seconds: float = 60.0) -> None:
+        with self._cooldown_lock:
+            self._cooldowns[model_name] = time.monotonic() + seconds
+
+    @staticmethod
+    def _is_rate_limit(exc: Exception) -> bool:
+        status = getattr(exc, "status_code", None)
+        if status == 429:
+            return True
+        text = str(exc).lower()
+        return "429" in text or "rate limit" in text or "resource_exhausted" in text
+
+    def _ordered_primary(self) -> list[OpenAICompatLLM]:
+        ready = [c for c in self.primary_clients if not self._is_cooling(c.model)]
+        cooling = [c for c in self.primary_clients if self._is_cooling(c.model)]
+        return ready + cooling
+
+    def generate_sql(
+        self,
+        question: str,
+        schema_text: str,
+        metrics_text: str,
+        previous_sql: str | None = None,
+        error: str | None = None,
+        examples_text: str = "",
+        history_text: str = "",
+        *,
+        fallback_analysis: dict | None = None,
+        fallback_period: tuple[date, date] | None = None,
+        fallback_aliases: dict[str, str] | None = None,
+    ) -> str:
+        candidates: list[tuple[OpenAICompatLLM, _DailyBudget]] = []
+        if previous_sql and error and self.repair_client and not self._is_cooling(self.repair_client.model):
+            candidates.append((self.repair_client, self.repair_budget))
+        for client in self._ordered_primary():
+            candidates.append((client, self.daily_budget))
+
+        last_exc: Exception | None = None
+        for client, budget in candidates:
+            if not budget.consume():
+                continue
+            try:
+                sql = client.generate_sql(
+                    question,
+                    schema_text,
+                    metrics_text,
+                    previous_sql=previous_sql,
+                    error=error,
+                    examples_text=examples_text,
+                    history_text=history_text,
+                )
+                self.last_model = client.model
+                self.last_usage = dict(client.last_usage)
+                return sql
+            except Exception as exc:
+                last_exc = exc
+                if self._is_rate_limit(exc):
+                    self._mark_cooldown(client.model, 60.0)
+                continue
+
+        if (
+            self.allow_mock_fallback
+            and fallback_analysis is not None
+            and fallback_period is not None
+        ):
+            analysis_obj = Analysis(
+                route=fallback_analysis.get("route", "sql"),
+                reason=fallback_analysis.get("reason", "ok"),
+                metric=fallback_analysis.get("metric"),
+                metrics=list(fallback_analysis.get("metrics", [])),
+                time_range=list(fallback_analysis.get("time_range", [])),
+                dimensions=list(fallback_analysis.get("dimensions", [])),
+            )
+            if not self._mock.clarification(
+                question, analysis_obj, fallback_aliases or {}
+            ):
+                sql = self._mock.generate_sql(
+                    question,
+                    schema_text,
+                    metrics_text,
+                    analysis=fallback_analysis,
+                    period=fallback_period,
+                )
+                self.last_model = "mock (fallback)"
+                self.last_usage = {}
+                return sql
+
+        raise RuntimeError(
+            "免费模型额度暂满或网络繁忙，请稍后再试"
+            + (f" ({last_exc})" if last_exc else "")
+        )
+
+    def classify_intent(self, question: str, metrics_text: str = "") -> dict:
+        for client in self._ordered_primary():
+            if not self.daily_budget.consume():
+                break
+            try:
+                res = client.classify_intent(question, metrics_text)
+                self.last_model = client.model
+                self.last_usage = dict(client.last_usage)
+                return res
+            except Exception as exc:
+                if self._is_rate_limit(exc):
+                    self._mark_cooldown(client.model, 60.0)
+                continue
+        self.last_model = "mock"
+        self.last_usage = {}
+        return {"intent": "", "metric": None}
 
 
 class QwenLLM(OpenAICompatLLM):
@@ -301,6 +576,8 @@ def build_llm(settings: Settings):
     mode = settings.llm_mode.lower()
     if mode == "mock":
         return MockLLM()
+    if mode == "gemini":
+        return GeminiPoolLLM(settings) if settings.gemini_api_key else MockLLM()
     if mode == "deepseek":
         return DeepSeekLLM(settings) if settings.deepseek_api_key else MockLLM()
     return QwenLLM(settings) if settings.qwen_api_key else MockLLM()

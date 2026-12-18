@@ -168,10 +168,15 @@ def analyze_question(
     time_range = detect_time_terms(text)
 
     if not metric:
+        hint = (
+            "请补充要查询的指标，例如：GMV、净收入、订单数、退款率或品类销售额。"
+            if time_range
+            else "请补充指标和时间范围，例如：上月 GMV、本月各渠道订单数。"
+        )
         return Analysis(
             "clarify",
             reason="missing_metric",
-            answer="请补充指标和时间范围，例如：上月 GMV、本月各渠道订单数。",
+            answer=hint,
             time_range=time_range,
             dimensions=dimensions,
         )

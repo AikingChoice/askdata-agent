@@ -132,8 +132,31 @@ class SemanticLayer:
                     aliases[str(alias).lower()] = key
         return aliases
 
+    _DEFAULT_COLUMN_LABELS: dict[str, str] = {
+        "month": "月份",
+        "year_month": "月份",
+        "month_num": "月份",
+        "year_num": "年份",
+        "date": "日期",
+        "full_date": "日期",
+        "product_name": "商品名称",
+        "quantity": "销量",
+        "total_quantity": "销量",
+        "total_qty": "销量",
+        "sales_volume": "销量",
+        "sales_qty": "销量",
+        "unit_count": "销量",
+        "refund_reason": "退款原因",
+        "refund_count": "退款单数",
+        "total_refund": "退款金额",
+        "total_sales": "销售额",
+        "gross_profit": "毛利",
+        "customer_count": "客户数",
+        "order_cnt": "订单数",
+    }
+
     def _build_column_labels(self) -> dict[str, str]:
-        labels: dict[str, str] = {}
+        labels: dict[str, str] = dict(self._DEFAULT_COLUMN_LABELS)
         for key, item in self.dimensions.items():
             column = self.dimension_column(key)
             if not column:

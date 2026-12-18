@@ -12,7 +12,7 @@ from .config import Settings
 from .exemplars import ExemplarIndex, format_exemplars, load_exemplars
 from .executor import execute_readonly
 from .followup import resolve_followup
-from .llm import MockLLM
+from .llm import GeminiPoolLLM, MockLLM, OpenAICompatLLM
 from .memory import ConversationStore
 from .metrics import load_metrics
 from .schema_catalog import format_schema
@@ -41,6 +41,7 @@ class AskState(TypedDict, total=False):
     schema_text: str
     metrics_text: str
     examples_text: str
+    history_text: str
     metric_keys: list[str]
     raw_sql: str
     sql: str | None
@@ -209,11 +210,17 @@ class AskPipeline:
             period = resolve_date_range(date.fromisoformat(self.as_of), analysis.time_range)
             if demo:
                 reason = self.llm.clarification(state["question"], analysis, self.layer.aliases)
-                if period is None:
-                    reason = (
-                        f"演示库数据截至 {self.as_of}，请选择一个有效统计周期，"
-                        "例如「上月各渠道退款率」或「本月 GMV」。"
-                    )
+                if not reason and period is None:
+                    if re.search(r"每[个月日天周]|各月|按[月日周]|趋势", state["question"]):
+                        reason = (
+                            "当前为离线演示模式，暂不支持按月/按日趋势查询；"
+                            "可以试问「上月各渠道退款率」或「本月各品类销售额 Top 3」。"
+                        )
+                    else:
+                        reason = (
+                            f"演示库数据截至 {self.as_of}，请选择一个有效统计周期，"
+                            "例如「上月各渠道退款率」或「本月 GMV」。"
+                        )
                 if reason:
                     analysis = Analysis("clarify", reason="demo_scope", answer=reason)
         span = self._span(
@@ -244,7 +251,11 @@ class AskPipeline:
         self, analysis: Analysis, question: str
     ) -> tuple[Analysis, dict, bool] | None:
         """规则无法判定时，用一次轻量 LLM 分类兜底；失败则保持规则结果。"""
-        if analysis.route != "clarify" or not self.settings.enable_intent_fallback:
+        if (
+            analysis.route != "clarify"
+            or analysis.reason == "sales_caliber"
+            or not self.settings.enable_intent_fallback
+        ):
             return None
         classify = getattr(self.llm, "classify_intent", None)
         if not callable(classify):
@@ -289,6 +300,52 @@ class AskPipeline:
                 call,
                 True,
             )
+        if (
+            intent == "query"
+            and analysis.reason == "missing_metric"
+            and not isinstance(self.llm, MockLLM)
+        ):
+            if metric in self.layer.metrics:
+                bound = self.layer.bind([metric], analysis.dimensions)
+                if analysis.time_range or analysis.dimensions:
+                    return (
+                        Analysis(
+                            "sql",
+                            reason="query_fallback",
+                            metric=bound[0],
+                            metrics=bound,
+                            time_range=analysis.time_range,
+                            dimensions=analysis.dimensions,
+                        ),
+                        call,
+                        True,
+                    )
+                return (
+                    Analysis(
+                        "clarify",
+                        reason="missing_time_or_dimension",
+                        answer="请补充时间范围（如上月/本月）或维度（如区域/渠道/品类）。",
+                        metric=bound[0],
+                        metrics=bound,
+                        time_range=analysis.time_range,
+                        dimensions=analysis.dimensions,
+                    ),
+                    call,
+                    True,
+                )
+            if analysis.time_range or analysis.dimensions:
+                return (
+                    Analysis(
+                        "sql",
+                        reason="query_fallback",
+                        metric=None,
+                        metrics=[],
+                        time_range=analysis.time_range,
+                        dimensions=analysis.dimensions,
+                    ),
+                    call,
+                    True,
+                )
         return analysis, call, False
 
     def _after_analyze(self, state: AskState) -> str:
@@ -378,9 +435,18 @@ class AskPipeline:
         error = state.get("last_error") or None
         started = time.perf_counter()
         try:
-            demo_args = {}
+            extra_args: dict = {}
             if isinstance(self.llm, MockLLM):
-                demo_args = {"analysis": state["analysis"], "period": state["expected_period"]}
+                extra_args = {"analysis": state["analysis"], "period": state["expected_period"]}
+            elif isinstance(self.llm, GeminiPoolLLM):
+                extra_args = {
+                    "history_text": state.get("history_text", ""),
+                    "fallback_analysis": state.get("analysis"),
+                    "fallback_period": state.get("expected_period"),
+                    "fallback_aliases": self.layer.aliases,
+                }
+            elif isinstance(self.llm, OpenAICompatLLM):
+                extra_args = {"history_text": state.get("history_text", "")}
             raw_sql = self.llm.generate_sql(
                 state.get("resolved_question") or state["question"],
                 state["schema_text"],
@@ -388,7 +454,7 @@ class AskPipeline:
                 previous_sql=previous_sql,
                 error=error,
                 examples_text=state.get("examples_text", ""),
-                **demo_args,
+                **extra_args,
             )
         except Exception as exc:
             message = f"LLM error: {exc}"
@@ -402,7 +468,10 @@ class AskPipeline:
                 "spans": [span],
             }
         usage = dict(getattr(self.llm, "last_usage", {}) or {})
+        used_model = usage.get("model") or getattr(self.llm, "last_model", None) or getattr(self.llm, "model", "")
         call = {"attempt": attempts, **usage, "cost_usd": self._cost(usage)}
+        if used_model:
+            call["model"] = used_model
         span = self._span("generate", started, **call)
         self._emit(state, {"type": "node", "node": "generate", "attempt": attempts})
         return {
@@ -548,11 +617,24 @@ class AskPipeline:
                 return turn
         return None
 
+    def _history_text(self, session_id: str | None) -> str:
+        if not session_id or isinstance(self.llm, MockLLM):
+            return ""
+        turns = self.memory.session_turns(session_id)[-2:]
+        lines = []
+        for turn in turns:
+            q = turn.get("resolved_question") or turn.get("question") or ""
+            sql = (turn.get("sql") or "").strip().replace("\n", " ")
+            if q:
+                lines.append(f"- 问：{q}" + (f" | SQL: {sql[:240]}" if sql else ""))
+        return "\n".join(lines)
+
     def ask(self, question: str, session_id: str | None = None, event_sink=None) -> dict:
         started = time.perf_counter()
         resolved, inherited = resolve_followup(
             question, self._last_context(session_id), self.layer
         )
+        history_text = self._history_text(session_id)
         result = self.graph.invoke(
             {
                 "question": question,
@@ -565,6 +647,7 @@ class AskPipeline:
                 "schema_text": "",
                 "metrics_text": "",
                 "examples_text": "",
+                "history_text": history_text,
                 "metric_keys": [],
                 "raw_sql": "",
                 "sql": None,
@@ -594,6 +677,10 @@ class AskPipeline:
         rows = result.get("rows", [])
         columns = result.get("columns", [])
         llm_calls = result.get("llm_calls", [])
+        actual_model = (
+            next((c.get("model") for c in reversed(llm_calls) if c.get("model")), None)
+            or getattr(self.llm, "model", "unknown")
+        )
         response = {
             "question": question,
             "resolved_question": resolved,
@@ -618,7 +705,7 @@ class AskPipeline:
             "row_count": len(rows),
             "truncated": bool(result.get("truncated", False)),
             "latency_ms": int((time.perf_counter() - started) * 1000),
-            "model": getattr(self.llm, "model", "unknown"),
+            "model": actual_model,
             "attempts": result.get("attempts", 0),
             "trace": result.get("trace", []),
             "spans": result.get("spans", []),

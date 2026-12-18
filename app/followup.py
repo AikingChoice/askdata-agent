@@ -50,6 +50,20 @@ def resolve_followup(
             return question, {}
         if not text.startswith(CONTINUATION_PREFIXES) and not text.endswith("呢"):
             return question, {}
+    if not new_metrics and re.search(r"为什么|为啥|原因", text) and last.get("metrics"):
+        last_time = list(last.get("time_range", []))
+        last_metrics = [key for key in last.get("metrics", []) if key in layer.metrics]
+        if last_metrics:
+            prefix = "" if new_time else " ".join(last_time)
+            metric_label = layer.metrics[last_metrics[0]].label
+            standalone = f"{prefix} {metric_label} {question.strip()}".strip()
+            return standalone, {
+                "from_session": True,
+                "previous_question": last_turn.get("question", ""),
+                "metric_keys": last_metrics,
+                "time_range": new_time or last_time,
+                "dimensions": new_dimensions or list(last.get("dimensions", [])),
+            }
     if not (new_metrics or new_time or new_dimensions):
         return question, {}
     fragment = _is_fragment(text, bool(new_metrics), bool(new_time), bool(new_dimensions))

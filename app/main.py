@@ -31,12 +31,12 @@ from .auth import (
 from .config import Settings
 from .executor import execute_readonly
 from .limits import RateLimiter
-from .llm import MockLLM, build_llm
+from .llm import GeminiPoolLLM, MockLLM, build_llm
 from .metrics import load_metrics
 from .observability import log_trace, recent_traces
 from .ops import OpsMetrics
 from .pipeline import AskPipeline
-from .schema_catalog import load_schema
+from .schema_catalog import TABLE_DESCRIPTIONS, load_schema
 from .schemas import AskRequest, AskResponse
 from .semantic_admin import load_metrics_text, save_metrics, validate_metrics_text
 
@@ -99,11 +99,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     pipeline = AskPipeline(settings, schema, metrics, llm)
     # 仅在明确开启的演示站允许访客查数。单独构建图，避免并发时切换正式用户的模型。
     guest_pipeline = None
+    guest_llm_mode: str | None = None
     if settings.guest_enabled:
-        guest_settings = replace(
-            settings, llm_mode="mock", qwen_api_key="", deepseek_api_key=""
-        )
-        guest_pipeline = AskPipeline(guest_settings, schema, metrics, MockLLM())
+        if (
+            settings.guest_live_llm
+            and settings.llm_mode.lower() == "gemini"
+            and settings.gemini_api_key
+        ):
+            if isinstance(llm, GeminiPoolLLM):
+                guest_llm = GeminiPoolLLM(
+                    settings,
+                    allow_mock_fallback=True,
+                    primary_clients=llm.primary_clients,
+                    repair_client=llm.repair_client,
+                )
+                guest_llm.daily_budget = llm.daily_budget
+                guest_llm.repair_budget = llm.repair_budget
+                guest_llm._cooldowns = llm._cooldowns
+                guest_llm._cooldown_lock = llm._cooldown_lock
+            else:
+                guest_llm = GeminiPoolLLM(settings, allow_mock_fallback=True)
+            guest_pipeline = AskPipeline(settings, schema, metrics, guest_llm)
+            guest_llm_mode = "gemini"
+        else:
+            guest_settings = replace(
+                settings,
+                llm_mode="mock",
+                qwen_api_key="",
+                deepseek_api_key="",
+                gemini_api_key="",
+            )
+            guest_pipeline = AskPipeline(guest_settings, schema, metrics, MockLLM())
+            guest_llm_mode = "mock"
+
+    table_counts: dict[str, int] = {}
+    for tbl in schema:
+        cnt = execute_readonly(settings.db_path, f'SELECT COUNT(*) AS n FROM "{tbl}"', max_rows=1)
+        table_counts[tbl] = int(cnt.rows[0]["n"]) if cnt.ok and cnt.rows else 0
 
     auth = AuthStore(settings.app_db_path, settings.session_days)
     audit = AuditStore(settings.app_db_path, settings.audit_retention_days)
@@ -170,7 +202,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
             "connect-src 'self'; "
@@ -242,7 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result["error"] = QUERY_FAILURE
             result["answer"] = QUERY_FAILURE
         if user["role"] == "guest":
-            allowed = {"name", "ms", "attempt", "rows", "ok", "route"}
+            allowed = {"name", "ms", "attempt", "rows", "ok", "route", "tables", "model"}
             result["spans"] = [
                 {key: value for key, value in span.items() if key in allowed}
                 for span in result.get("spans", [])
@@ -268,7 +300,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db_ok = probe.error is None
         mode = settings.llm_mode.lower()
         llm_ok = mode == "mock" or bool(
-            settings.qwen_api_key if mode != "deepseek" else settings.deepseek_api_key
+            settings.gemini_api_key
+            if mode == "gemini"
+            else (
+                settings.deepseek_api_key
+                if mode == "deepseek"
+                else settings.qwen_api_key
+            )
         )
         return {
             "status": "ok" if db_ok and llm_ok else "degraded",
@@ -276,8 +314,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "llm": llm_ok,
             "llm_mode": mode,
             "guest_enabled": settings.guest_enabled,
-            "guest_llm_mode": "mock" if settings.guest_enabled else None,
+            "guest_llm_mode": guest_llm_mode if settings.guest_enabled else None,
             "metrics": len(pipeline.layer.metrics),
+            "tables": len(schema),
             "data_as_of": pipeline.as_of,
         }
 
@@ -352,7 +391,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def me(user: dict = Depends(current_user)) -> dict:
         return {"user": user}
 
+    @app.get("/api/auth/session")
+    def auth_session(request: Request) -> dict:
+        token = request.cookies.get(COOKIE_NAME)
+        user = auth.user_for_token(token)
+        if user and user["role"] == "guest" and not settings.guest_enabled:
+            user = None
+        return {"user": user}
+
     # ---------- 业务端点 ----------
+
+    @app.get("/api/data-catalog")
+    def data_catalog(user: dict = Depends(current_user)) -> dict:
+        items = []
+        ordered = sorted(
+            schema.keys(),
+            key=lambda name: (0 if name.startswith("fact_") else 1, name),
+        )
+        for name in ordered:
+            info = schema[name]
+            items.append(
+                {
+                    "name": name,
+                    "kind": "fact" if name.startswith("fact_") else "dim",
+                    "description": TABLE_DESCRIPTIONS.get(name, ""),
+                    "rows": table_counts.get(name, 0),
+                    "columns": [
+                        {
+                            "name": col["name"],
+                            "type": col["type"],
+                            "pk": bool(col.get("pk")),
+                        }
+                        for col in info["columns"]
+                    ],
+                    "foreign_keys": list(info["foreign_keys"]),
+                }
+            )
+        return {"tables": items, "total": len(items)}
 
     @app.get("/api/metrics")
     def metrics_view(user: dict = Depends(current_user)) -> dict:

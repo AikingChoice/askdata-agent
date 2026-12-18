@@ -42,6 +42,33 @@ class Settings:
     deepseek_model: str = field(
         default_factory=lambda: os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
     )
+    gemini_api_key: str = field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
+    gemini_base_url: str = field(
+        default_factory=lambda: os.getenv(
+            "GEMINI_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        )
+    )
+    gemini_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    )
+    gemini_fallback_model: str = field(
+        default_factory=lambda: os.getenv(
+            "GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite"
+        )
+    )
+    gemini_repair_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_REPAIR_MODEL", "gemini-4-hydrogen")
+    )
+    gemini_repair_reasoning_effort: str = field(
+        default_factory=lambda: os.getenv("GEMINI_REPAIR_REASONING_EFFORT", "low")
+    )
+    gemini_daily_limit: int = field(
+        default_factory=lambda: int(os.getenv("GEMINI_DAILY_LIMIT", "800"))
+    )
+    gemini_repair_daily_limit: int = field(
+        default_factory=lambda: int(os.getenv("GEMINI_REPAIR_DAILY_LIMIT", "12"))
+    )
     timeout_seconds: float = field(
         default_factory=lambda: float(os.getenv("ASK_TIMEOUT_SECONDS", "30"))
     )
@@ -81,6 +108,10 @@ class Settings:
     # 仅用于连接演示数据的公开体验站，正式部署默认关闭。
     guest_enabled: bool = field(
         default_factory=lambda: os.getenv("ENABLE_GUEST_DEMO", "0") == "1"
+    )
+    # 明确开启后，访客使用带每日配额熔断与自动降级的实时模型（默认仍走离线 Mock）。
+    guest_live_llm: bool = field(
+        default_factory=lambda: os.getenv("ENABLE_GUEST_LIVE_LLM", "0") == "1"
     )
     admin_username: str = field(
         default_factory=lambda: os.getenv("ADMIN_USERNAME", "admin")
