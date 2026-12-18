@@ -112,6 +112,8 @@
     .controls button { color:var(--muted); font-size:12.5px; padding:4px 10px; border-radius:7px; gap:5px }
     .controls button[aria-pressed=true] { background:#fff; box-shadow:0 1px 3px #132d2914; color:var(--text); font-weight:550 }
     .controls svg { width:14px; height:14px }
+    .figtools { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    .metric-select { border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--text); font:500 12.5px/1.3 inherit; padding:5px 9px; cursor:pointer }
     .barrow { display:grid; grid-template-columns:minmax(54px,14%) minmax(0,1fr) var(--number,70px) var(--count,50px); align-items:center; gap:10px; min-height:36px; font-size:13.5px }
     .barrow .num { font-weight:550 }
     .barrow.best .num { color:var(--accent); font-weight:700 }
@@ -183,6 +185,32 @@
     .metric .note { margin:6px 0 }
     .metric button { color:var(--accent); padding:4px 0; margin-top:4px; font-size:13px }
     .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--code); color:white; padding:9px 18px; border-radius:10px; z-index:15; font-size:13px; max-width:95vw }
+    #boot-screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:#fff; color:var(--muted); font-size:14px; z-index:20 }
+    #boot-screen .emblem { animation:breathe 1.3s ease-in-out infinite alternate }
+    .trace-pill { display:inline-flex; align-items:center; gap:7px; flex-wrap:wrap; margin:0 0 11px; padding:4px 10px; border-radius:999px; background:#f2f7f6; border:1px solid #d9e9e5; color:#2b5952; font-size:12px; cursor:pointer; text-align:left; line-height:1.4 }
+    .trace-pill:hover { background:var(--mint); border-color:#b4ddd2 }
+    .trace-pill .ico { width:13px; height:13px; color:var(--accent) }
+    .trace-pill.warn { background:#fef7ec; border-color:#f2d9b1; color:#8f5610 }
+    .trace-pill.warn .ico { color:#b86b0c }
+    .trace-pill.shield { background:#fdf3f2; border-color:#f1cfcd; color:#8d2b28 }
+    .trace-pill.shield .ico { color:var(--red) }
+    .choice.picked { background:var(--mint) !important; color:var(--accent); font-weight:550 }
+    .choice.locked { opacity:.58; cursor:default }
+    .search-wrap { position:relative; margin:3px 0 14px }
+    .search-wrap .search { margin:0; width:100%; padding-right:36px }
+    .search-clear { position:absolute; right:5px; top:50%; transform:translateY(-50%); padding:5px; color:var(--muted); border-radius:6px }
+    .search-clear:hover { color:var(--text); background:var(--wash) }
+    .schema-group { margin:14px 0 6px; font-size:12px; color:var(--muted); font-weight:600; letter-spacing:.4px }
+    .schema-card { padding:13px 0; border-top:1px solid var(--line) }
+    .schema-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px }
+    .schema-head code { font:600 14px/1.4 Consolas,monospace; color:var(--text) }
+    .badge { font-size:11px; padding:2px 7px; border-radius:6px; background:var(--wash); color:var(--ink); font-weight:500 }
+    .badge.fact { background:var(--mint); color:var(--accent) }
+    .col-list { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px }
+    .col-tag { font:12px/1.35 Consolas,monospace; padding:2px 7px; border-radius:6px; background:var(--rail); border:1px solid var(--line); color:var(--ink) }
+    .col-tag.pk { border-color:var(--soft); background:#eef8f5; color:var(--accent) }
+    .fk-list { margin-top:7px; font-size:12px; color:var(--muted) }
+    .fk-list code { font:11.5px Consolas,monospace; color:var(--ink) }
 
     .admin-main { max-width: 1080px; width: 100%; margin: 0 auto; padding: 22px 26px 36px; }
     .admin-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
@@ -230,7 +258,9 @@
       #app { grid-template-columns:minmax(0,1fr) }
       .mobile { display:inline-flex }
       #app .rail { display:none }
-      #app.menu .rail { display:flex; position:absolute; inset:0 auto 0 0; z-index:10; width:min(310px,86vw); padding-inline:14px }
+      #app.menu .rail { display:flex; position:fixed; inset:0 auto 0 0; z-index:10; width:min(310px,86vw); height:100dvh; padding-inline:14px; overflow:hidden }
+      #app.menu .session-list { overflow-y:auto }
+      #app.menu .rail-foot { flex:none }
       #app.menu #menu-shade { display:block; position:fixed; inset:0; z-index:9; background:#0c202340; backdrop-filter:blur(3px) }
       #open-menu { padding:8px }
       #close-menu { margin-left:auto }
@@ -293,7 +323,11 @@
   </style>
 </head>
 <body>
-<section id="login-page" class="hidden">
+<div id="boot-screen" role="status" aria-live="polite">
+  <svg class="emblem" width="38" height="38" viewBox="0 0 30 30" aria-hidden="true" fill="currentColor"><path d="M1 25 11.8 4Q13 2 15 2h4.8L7.7 25Q7 26.7 5 26.7H2Q.2 26.7 1 25Z"/><path d="M11.2 26.7 21.4 7l3.6 7.1-5.6 10.8q-.9 1.8-2.8 1.8Z" opacity=".72"/><path d="m21.6 26.7 5-9.3 3 6.4q1.3 2.9-1.7 2.9Z"/></svg>
+  <span>正在加载 AskData…</span>
+</div>
+<section id="login-page" class="hidden" hidden>
   <div class="splash">
     <div class="brand" data-brand></div>
     <div class="pitch">
@@ -328,17 +362,18 @@
     <div id="guest-area" hidden>
       <div class="separator">或</div>
       <button type="button" id="guest" data-icon="trend">一键游客体验</button>
-      <p class="note">合成数据 · 只读分析 · 访客会话有效期 1 小时</p>
+      <p class="note" id="guest-note">合成数据 · 只读分析 · 访客会话有效期 1 小时</p>
     </div>
   </form>
 </section>
 
-<div id="app" class="hidden">
+<div id="app" class="hidden" hidden>
   <div id="menu-shade"></div>
   <aside class="rail" id="sidebar" aria-label="分析导航">
     <div class="brand" data-brand><button class="mobile" id="close-menu" aria-label="关闭导航" data-icon="close"></button></div>
     <button class="new-chat" id="new-chat" data-icon="plus">新建分析</button>
     <button id="metrics-btn" data-icon="book">指标字典</button>
+    <button id="schema-btn" data-icon="data">数据表结构</button>
     <div class="rail-label">最近分析</div>
     <div class="session-list" id="session-list"></div>
     <div class="rail-foot">
@@ -366,7 +401,7 @@
     </div>
   </main>
 </div>
-<div id="admin-page" class="hidden">
+<div id="admin-page" class="hidden" hidden inert>
   <aside class="rail">
     <div class="brand" data-brand></div>
     <button class="new-chat" id="back-to-chat" type="button">← 返回问数</button>
@@ -483,7 +518,8 @@
     sql:'m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
     check:'M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6zM8 12l3 3 5-6',
     menu:'M3 5h18M3 12h18M3 19h18',user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 20c0-8 16-8 16 0',
-    trend:'m3 17 7-7 4 4 7-8M15 6h6v6',ask:'M8 8a4 4 0 1 1 6 3.5Q12 13 12 15M12 19h.01M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0'
+    trend:'m3 17 7-7 4 4 7-8M15 6h6v6',ask:'M8 8a4 4 0 1 1 6 3.5Q12 13 12 15M12 19h.01M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+    pie:'M21.2 15.9A10 10 0 1 1 8 2.8M22 12A10 10 0 0 0 12 2v10z'
   };
   const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" class="ico"><path d="'+graphic[k]+'"/></svg>';
   const logo=size=>'<svg class="emblem" width="'+size+'" height="'+size+'" viewBox="0 0 30 30" aria-hidden="true" fill="currentColor"><path d="M1 25 11.8 4Q13 2 15 2h4.8L7.7 25Q7 26.7 5 26.7H2Q.2 26.7 1 25Z"/><path d="M11.2 26.7 21.4 7l3.6 7.1-5.6 10.8q-.9 1.8-2.8 1.8Z" opacity=".72"/><path d="m21.6 26.7 5-9.3 3 6.4q1.3 2.9-1.7 2.9Z"/></svg>';
@@ -495,18 +531,40 @@
     analyze:"理解问题", retrieve:"检索指标与表", generate:"生成查询", guard:"校验查询与口径",
     execute:"读取数据", repair:"修正查询", knowledge:"查询指标定义"
   };
+  const METRIC_NAMES = {
+    gmv:"GMV", net_revenue:"净收入", order_count:"订单数", aov:"客单价",
+    refund_amount:"退款金额", refund_rate:"退款率", category_gmv:"品类销售额",
+    gross_margin:"毛利率", active_customers:"活跃客户数", repeat_purchase_rate:"复购率"
+  };
   const demoQuestion = "上月各渠道的退款率分别是多少？";
-  const examples = [
+  const mockExamples = [
     ["bars",demoQuestion], ["trend","本月各品类销售额 Top 3"],
     ["ask","上月销售额是多少？"], ["book","退款率怎么算的？"]
   ];
+  const liveExamples = [
+    ["trend","今年每个月 GMV 趋势"], ["bars",demoQuestion],
+    ["bars","上月销量前 5 的商品"], ["check","帮我删掉所有取消订单"]
+  ];
+  const examples = mockExamples;
   const chat=$("chat"), turns=$("turns"), input=$("question"), form=$("form"), send=$("send");
   const drawer=$("drawer"), drawerBody=$("drawer-body"), sidebar=$("sidebar");
-  let currentUser=null, config={}, catalog=null, sessionId="", busy=false;
+  let currentUser=null, config={}, catalog=null, dataCatalog=null, sessionId="", busy=false;
   let historyRequest=0, toastTimer, lastRequest=0;
   const charts=new Map();
   const authChannel=window.BroadcastChannel?new BroadcastChannel("askdata-auth"):null;
   if(authChannel)authChannel.onmessage=()=>location.reload();
+  function zhGap(left,right) {
+    if(!left||!right)return (left||"")+(right||"");
+    const a=left.slice(-1), b=right[0];
+    const latinA=/[A-Za-z0-9]/.test(a), latinB=/[A-Za-z0-9]/.test(b);
+    const cjkA=/[\u4e00-\u9fff]/.test(a), cjkB=/[\u4e00-\u9fff]/.test(b);
+    return ((latinA&&cjkB)||(cjkA&&latinB)||(latinA&&latinB))?left+" "+right:left+right;
+  }
+  function setViewVisible(node,visible) {
+    node.classList.toggle("hidden",!visible);
+    node.hidden=!visible;
+    node.inert=!visible;
+  }
 
   function el(tag,cls="",text) {
     const node=document.createElement(tag);
@@ -568,11 +626,16 @@
     return res.json();
   }
   function isMock() {
-    return currentUser?.role==="guest" || config.llm_mode==="mock" || config.llm===false;
+    if (currentUser?.role==="guest") return config.guest_llm_mode!=="gemini";
+    return config.llm_mode==="mock" || config.llm===false;
   }
   async function loadConfig() {
     config=await fetch("/api/ready").then(r=>r.json()).catch(()=>({}));
     $("guest-area").hidden=!config.guest_enabled;
+    const note=$("guest-note");
+    if(note)note.textContent=config.guest_llm_mode==="gemini"
+      ?"合成数据 · Gemini 实时分析（带配额保护） · 会话 1 小时"
+      :"合成数据 · 只读分析 · 访客会话有效期 1 小时";
   }
   function resetTurns() {
     for (const [node,instance] of charts) { graphObserver.unobserve(node); instance.dispose() }
@@ -586,35 +649,38 @@
   }
   function showLogin(message="") {
     lastRequest++; historyRequest++;
-    currentUser=null; catalog=null; sessionId=""; busy=false;
+    currentUser=null; catalog=null; dataCatalog=null; sessionId=""; busy=false;
+    $("boot-screen").hidden=true;
     closeMenu(); drawer.close(); drawerBody.replaceChildren(); resetTurns();
     $("session-list").replaceChildren();
     $("rail-user").replaceChildren();
     for(const id of ["admin-user","overview-cards","overview-status","users-body","user-msg","semantic-msg","audit-body","audit-total"]) $(id).replaceChildren();
     for(const id of ["new-username","new-password","semantic-editor"])$(id).value="";
-    $("app").classList.add("hidden");
-    $("admin-page").classList.add("hidden");
-    $("login-page").classList.remove("hidden");
+    setViewVisible($("app"),false);
+    setViewVisible($("admin-page"),false);
+    setViewVisible($("login-page"),true);
     $("login-error").textContent=message;
     $("login-error").hidden=!message;
     history.replaceState(null,"","/login");
   }
   async function enter(user,fresh=false) {
     currentUser=user;
-    $("login-page").classList.add("hidden");
+    $("boot-screen").hidden=true;
+    setViewVisible($("login-page"),false);
     $("rail-user").replaceChildren(el("b","",user.role==="guest"?"演示访客":user.username),el("span","",ROLE_LABELS[user.role]));
     $("admin-user").textContent=user.username+" · "+ROLE_LABELS[user.role];
     $("admin-entry").classList.toggle("hidden",user.role!=="admin");
     $("source").textContent=config.guest_enabled?"电商演示库":"经营数据";
-    $("asof").replaceChildren(el("span","",(config.metrics||"—")+" 项指标 · "),"截至 "+(config.data_as_of||"—"));
-    $("mode").textContent=isMock()?"演示模式":({deepseek:"DeepSeek",qwen:"Qwen"}[config.llm_mode]||"模型分析");
+    const metaInfo=(config.tables?config.tables+" 张表 · ":"")+(config.metrics||"—")+" 项指标 · ";
+    $("asof").replaceChildren(el("span","",metaInfo),"截至 "+(config.data_as_of||"—"));
+    const modeLabel=isMock()?"演示模式":({gemini:"Gemini 实时",deepseek:"DeepSeek",qwen:"Qwen"}[user.role==="guest"?config.guest_llm_mode:config.llm_mode]||"模型分析");
+    $("mode").textContent=modeLabel;
     if (location.pathname==="/admin" && user.role==="admin") {showAdmin();return}
     showApp();
     const list=await loadSessions();
     if (user!==currentUser) return;
-    if (user.role==="guest") {
-      if (fresh) await ask(demoQuestion);
-      else if (list.length) await openSession(list[0].id);
+    if (user.role==="guest" && !fresh && list.length) {
+      await openSession(list[0].id);
     }
   }
   function toggleSecret(visible) {
@@ -658,14 +724,14 @@
   function showAdmin() {
     if(currentUser?.role!=="admin")return;
     closeMenu();
-    $("app").classList.add("hidden");
-    $("admin-page").classList.remove("hidden");
+    setViewVisible($("app"),false);
+    setViewVisible($("admin-page"),true);
     history.replaceState(null,"","/admin");
     switchSection("overview");
   }
   function showApp() {
-    $("admin-page").classList.add("hidden");
-    $("app").classList.remove("hidden");
+    setViewVisible($("admin-page"),false);
+    setViewVisible($("app"),true);
     history.replaceState(null,"","/");
     if(!sessionId) startNew();
   }
@@ -688,7 +754,7 @@
     busy=value;
     input.readOnly=value;
     input.placeholder=value?"正在处理本次提问…":(turns.querySelector(".intro")?"例如，上月 GMV 是多少？":"继续追问…");
-    for(const node of document.querySelectorAll("#new-chat,#admin-entry,#logout-btn,#metrics-btn,.session-open,.session-del,#quick button,#turns .choice")) node.disabled=value;
+    for(const node of document.querySelectorAll("#new-chat,#admin-entry,#logout-btn,#metrics-btn,#schema-btn,.session-open,.session-del,#quick button,#turns .choice:not(.locked)")) node.disabled=value;
     syncInput();
   }
   function startNew() {
@@ -698,9 +764,10 @@
     const intro=el("section","intro");
     intro.insertAdjacentHTML("beforeend",logo(41));
     intro.append(el("h2","","想了解哪项经营数据？"),
-      el("p","",isMock()?"试试按渠道、区域或品类查数。时间以数据截止日为准。":"从一个问题开始，查看结论、明细和指标口径。"),form);
+      el("p","",isMock()?"试试按渠道、区域或品类查数。时间以数据截止日为准。":"支持自由提问、多轮归因追问、趋势图表与安全护栏验证。"),form);
     const group=el("div","examples");
-    for(const [name,q] of examples)group.append(choice(q,name,()=>ask(q)));
+    const activeExamples=isMock()?mockExamples:liveExamples;
+    for(const [name,q] of activeExamples)group.append(choice(q,name,()=>ask(q)));
     intro.append(group);
     turns.append(intro);
     markCurrent();
@@ -765,9 +832,10 @@
       if(rid!==lastRequest)return;
       if(!data.turns?.length){setBusy(false);startNew();return}
       resetTurns();sessionId=id;markCurrent();prepareChat();
-      for(const response of data.turns) {
+      for(let i=0;i<data.turns.length;i++) {
+        const response=data.turns[i];
         const turn=addTurn(response.question);
-        renderResponse(turn.lastChild,response);
+        renderResponse(turn.lastChild,response,{lockedClarify:i<data.turns.length-1,nextQuestion:data.turns[i+1]?.question});
       }
       showSuggestions(data.turns.at(-1));
       revealTurn(turns.lastElementChild);
@@ -837,14 +905,26 @@
     // Derive the comparison from a complete result only. Do not average group percentages.
     const {columns,rows}=data;
     const keys=columns.filter(c=>isNumericFormat(metaFor(data,c).format)&&!/^((year|month|week|day|quarter)(_num)?|.*_id)$/i.test(c));
-    const dimension=columns.find(c=>!keys.includes(c));
+    const yearCol=columns.find(c=>/^(year|year_num)$/i.test(c));
+    const monthCol=columns.find(c=>/^(month|month_num)$/i.test(c));
+    const compositeTime=Boolean(yearCol&&monthCol);
+    const timeCols=compositeTime?[yearCol,monthCol]:[];
+    const dimension=compositeTime?yearCol:columns.find(c=>!keys.includes(c));
     const metric=metaFor(data,keys[0]||columns[0]);
     const valid=rows.filter(r=>r[metric.key]!=null&&Number.isFinite(+r[metric.key]));
-    const group=dimension&&metaFor(data,dimension).label;
+    const labelOf=row=>{
+      if(!row)return "—";
+      if(compositeTime)return `${row[yearCol]}-${String(row[monthCol]).padStart(2,"0")}`;
+      if(dimension&&/^(month|month_num)$/i.test(dimension)&&Number.isInteger(+row[dimension])&&+row[dimension]>=1&&+row[dimension]<=12)return `${row[dimension]}月`;
+      return String(row[dimension]??"未标注");
+    };
+    const group=compositeTime?"月度":(dimension&&metaFor(data,dimension).label);
     const first=valid[0];
     const counts=metric.key!=="order_count"&&columns.includes("order_count");
     const isRate=metric.key==="refund_rate"&&["channel_name","region_group"].includes(dimension);
-    const complete=isRate&&!data.truncated&&data.model==="mock"&&data.analysis?.top_n===null&&
+    const qText=data.resolved_question||data.question||"";
+    const unfilteredScope=data.model==="mock"||(rows.length>=4&&!/华东|华南|华北|西南|东北|西北|排除|不含|除了/.test(qText));
+    const complete=isRate&&!data.truncated&&unfilteredScope&&data.analysis?.top_n==null&&
       rows.every(r=>r.gmv!=null&&r.refund_amount!=null);
     const total=key=>rows.reduce((sum,row)=>sum+Number(row[key]),0);
     const overall=complete&&total("gmv")>0?total("refund_amount")/total("gmv"):null;
@@ -852,61 +932,86 @@
     const hideUnknown=Boolean(unknown&&+unknown.refund_amount===0&&valid.length>1);
     const visible=hideUnknown?valid.filter(r=>r!==unknown):valid;
     const canPlot=dimension&&keys.length&&visible.length>1&&valid.length===rows.length;
-    const named=first?.[dimension];
+    const named=first?labelOf(first):null;
     const amount=first&&display(first[metric.key],metric);
-    const isTime=/month|year|week|date|day|日期|月份/i.test(dimension||"");
+    const isTime=compositeTime||/month|year|week|date|day|日期|月份/i.test(dimension||"");
     const descending=visible.every((r,i)=>!i||+r[metric.key]<=+visible[i-1][metric.key]);
     const ascending=visible.every((r,i)=>!i||+r[metric.key]>=+visible[i-1][metric.key]);
     const category=metric.key==="category_gmv";
     const isRank=category&&data.analysis?.top_n&&descending;
+    const metricTitle=category?"销售额":metric.label;
     let heading="查询到 "+data.row_count+" 条记录", highlight="", summary="",note="";
-    let title=group&&keys.length?group+(category?"销售额":metric.label)+(isRank?" Top "+data.row_count:""):"查询明细";
+    let title=group&&keys.length?zhGap(group,metricTitle)+(isRank?" Top "+data.row_count:""):"查询明细";
     const single=columns.length===1&&rows.length===1;
+    const extraNonMetricCols=columns.some(c=>c!==dimension&&!timeCols.includes(c)&&!keys.includes(c));
     if(single) {
-      heading=metric.label+(first?(/[A-Za-z0-9]$/.test(metric.label)?" 为 ":"为 "):"暂无可用数值");
+      heading=first?zhGap(metric.label,"为 "):metric.label+"暂无可用数值";
       highlight=amount||"";
       summary=dateLabel(data);
+    } else if (isTime && !data.truncated && visible.length>1 && !extraNonMetricCols) {
+      let peak=visible[0], trough=visible[0];
+      for(const r of visible){
+        if(+r[metric.key]>+peak[metric.key])peak=r;
+        if(+r[metric.key]<+trough[metric.key])trough=r;
+      }
+      if(+peak[metric.key]!==+trough[metric.key]) {
+        heading=zhGap(zhGap(labelOf(peak),metricTitle),"最高，为 ");
+        highlight=display(peak[metric.key],metric);
+        summary=`共 ${visible.length} 个时间段，最低为 ${labelOf(trough)}（${display(trough[metric.key],metric)}）。`;
+      }
     } else if (named!=null && !data.truncated && !isTime && visible.length>1 && (descending||ascending)
-        && !columns.some(c=>c!==dimension&&!keys.includes(c)) && visible[0]===first
+        && !extraNonMetricCols && visible[0]===first
         && +first[metric.key]!==+visible[1][metric.key]) {
-      heading=named+(category?"类销售额":metric.label)+(descending?"最高，为 ":"最低，为 ");
+      const mText=category?"类销售额":metric.label;
+      heading=zhGap(zhGap(named,mText),descending?"最高，为 ":"最低，为 ");
       highlight=amount;
       if(overall!==null&&+first.gmv>0) {
         const diff=+first.refund_amount / +first.gmv-overall;
         summary="比全店 "+pct(overall)+(diff>=0?" 高 ":" 低 ")+thousands(Math.abs(diff)*100,2)+" 个百分点。";
-        if(counts)summary+=named+(first.order_count<10?"仅有 ":"共有 ")+first.order_count+" 笔有效订单。";
+        if(counts)summary+=zhGap(named,first.order_count<10?"仅有 ":"共有 ")+first.order_count+" 笔有效订单。";
       } else if (category&&descending) {
-        summary="排名第二的是"+visible[1][dimension]+"，销售额相差 "+money(first[metric.key]-visible[1][metric.key])+"。";
+        summary="排名第二的是"+labelOf(visible[1])+"，销售额相差 "+money(first[metric.key]-visible[1][metric.key])+"。";
       }
     }
     if(unknown&&+unknown.order_count)note=unknown.order_count+" 笔订单未标注"+group+"，已计入全店，可在明细中查看。";
     if(category)note="按商品明细金额汇总，不分摊订单折扣。同一订单可能包含多个品类。";
     if(data.truncated)note="已达到返回条数上限，仅显示查询返回的 "+rows.length+" 条记录。";
-    return {metric,keys,dimension,visible,counts,overall,unknown,total,heading,highlight,summary,title,note,single,isTime,first,canPlot};
+    return {metric,keys,dimension,compositeTime,labelOf,visible,counts,overall,unknown,total,heading,highlight,summary,title,note,single,isTime,first,canPlot};
   }
-  function renderBars(host,info,data) {
-    const {metric,visible,counts,overall,dimension}=info;
-    const maximum=Math.max(...visible.map(r=>+r[metric.key]),overall??0);
-    const ref=overall!==null&&maximum>0?100*overall/maximum:null;
+  function disposeChartsInside(host) {
+    for(const node of host.querySelectorAll(".chart")) {
+      const inst=charts.get(node);
+      if(inst){graphObserver.unobserve(node);inst.dispose();charts.delete(node)}
+    }
+  }
+  function renderBars(host,info,data,activeMetric=info.metric) {
+    disposeChartsInside(host);
+    host.replaceChildren();
+    const {visible,counts,overall,dimension,labelOf}=info;
+    const useOverall=overall!==null&&activeMetric.key===info.metric.key?overall:null;
+    const maximum=Math.max(...visible.map(r=>+r[activeMetric.key]),useOverall??0);
+    const ref=useOverall!==null&&maximum>0?100*useOverall/maximum:null;
+    host.style.removeProperty("--count");host.style.removeProperty("--narrow");
+    host.style.removeProperty("--number");host.style.removeProperty("--small");
     if(!counts) {
       host.style.setProperty("--count","0px");
       host.style.setProperty("--narrow","0px");
     }
-    if(metric.format==="currency") {
+    if(activeMetric.format==="currency") {
       host.style.setProperty("--number","112px");
       host.style.setProperty("--small","85px");
     }
     const barHead=el("div","barrow axis"), anchor=el("div","anchor");
     if(ref!==null) {
-      const tag=el("span","","全店 "+pct(overall));
+      const tag=el("span","","全店 "+pct(useOverall));
       tag.style.left="clamp(30px,"+ref+"%,100% - 30px)";
       anchor.append(tag);
     }
-    barHead.append(el("span","",metaFor(data,dimension).label),anchor,
-      el("span","num",metric.key==="category_gmv"?"销售额":metric.label),el("small","",counts?"订单":""));
+    barHead.append(el("span","",info.compositeTime?"月份":metaFor(data,dimension).label),anchor,
+      el("span","num",activeMetric.key==="category_gmv"?"销售额":activeMetric.label),el("small","",counts?"订单":""));
     host.append(barHead);
     for(const row of visible) {
-      const value=+row[metric.key];
+      const value=+row[activeMetric.key];
       const bar=el("div","barrow"+(value===maximum?" best":""));
       const track=el("div","track");
       const fill=el("span","fill");
@@ -915,7 +1020,7 @@
       if(ref!==null) {
         const line=el("i","ref"); line.style.left=ref+"%";track.append(line);
       }
-      bar.append(el("span","",row[dimension]??"未标注"),track,el("span","num",display(value,metric)),el("small","",counts?row.order_count+" 单":""));
+      bar.append(el("span","",labelOf(row)),track,el("span","num",display(value,activeMetric)),el("small","",counts?row.order_count+" 单":""));
       host.append(bar);
     }
   }
@@ -924,41 +1029,97 @@
   });
   let chartLib;
   function loadECharts() {
-    // Load ECharts only for timelines, signed measures and larger groups.
     if (!chartLib) chartLib=new Promise(resolve=>{
+      if(window.echarts){resolve(window.echarts);return}
       const script=el("script");
-      script.src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js";
+      script.src="/vendor/echarts.min.js";
       script.onload=()=>resolve(window.echarts);
       script.onerror=()=>resolve(null);
       document.head.append(script);
     });
     return chartLib;
   }
-  async function renderGraph(host,info,data) {
-    const {metric,visible,dimension,isTime}=info;
-    const nonnegative=visible.every(row=>+row[metric.key]>=0);
-    if(nonnegative&&!isTime&&visible.length<=12) { renderBars(host,info,data); return }
+  async function renderGraph(host,info,data,chartType="bar",activeMetric=info.metric) {
+    disposeChartsInside(host);
+    host.replaceChildren();
+    const {visible,labelOf,isTime}=info;
+    const nonnegative=visible.every(row=>+row[activeMetric.key]>=0);
+    if(chartType==="benchmark"&&nonnegative) { renderBars(host,info,data,activeMetric); return }
     host.append(el("div","note","正在绘制图表…"));
     const lib=await loadECharts();
     if(!host.isConnected)return;
     host.replaceChildren();
     if (!lib) {
-      if(nonnegative)renderBars(host,info,data);
+      if(nonnegative)renderBars(host,info,data,activeMetric);
       else {host.append(el("p","note","图表组件暂不可用，以下为数据明细。"));renderTable(host,data)}
       return;
     }
     const canvas=el("div","chart");
     host.append(canvas);
-    const chart=lib.init(canvas,null,{renderer:"svg",width:host.clientWidth||640,height:265});
-    const sameFormat=info.keys.filter(k=>metaFor(data,k).format===metric.format).slice(0,3);
-    chart.setOption({
-      animation:false, color:["#047867","#6194ad","#b99152"],
-      tooltip:{trigger:"axis",confine:true,renderMode:"richText",valueFormatter:v=>display(v,metric)},
-      grid:{left:10,right:14,top:30,bottom:32,containLabel:true},legend:{show:sameFormat.length>1},
-      xAxis:{type:"category",data:visible.map(r=>String(r[dimension]??"—")),axisLabel:{hideOverlap:true}},
-      yAxis:{type:"value",axisLabel:{formatter:v=>metric.format==="percent"?pct(v):v}},
-      series:sameFormat.map(k=>({name:metaFor(data,k).label,type:isTime?"line":"bar",barMaxWidth:32,data:visible.map(r=>r[k])}))
-    });
+    const labels=visible.map(r=>labelOf(r));
+    const maxLen=Math.max(...labels.map(s=>s.length),0);
+    const horizontal=chartType==="bar"&&!isTime&&(maxLen>6||visible.length>8);
+    const chartHeight=horizontal?Math.min(380,Math.max(245,visible.length*36+54)):275;
+    canvas.style.height=chartHeight+"px";
+    const chart=lib.init(canvas,null,{renderer:"svg",width:host.clientWidth||640,height:chartHeight});
+    const sameFormat=info.keys.filter(k=>metaFor(data,k).format===activeMetric.format);
+    const seriesKeys=chartType==="pie"?[activeMetric.key]:(sameFormat.includes(activeMetric.key)?[activeMetric.key,...sameFormat.filter(k=>k!==activeMetric.key)].slice(0,3):[activeMetric.key]);
+    const palette=["#047867","#4f8aa8","#c2944b","#7a9992","#b46552","#6b7da8","#9d8760","#3f9987"];
+    const fmtVal=v=>display(v,activeMetric);
+    const axisFmt=v=>{
+      if(activeMetric.format==="percent")return pct(v);
+      if(Math.abs(v)>=10000)return (v/10000).toFixed(v%10000===0?0:1)+"万";
+      return v;
+    };
+    let option;
+    if(chartType==="pie") {
+      option={
+        animation:true,animationDuration:360,color:palette,
+        tooltip:{trigger:"item",confine:true,valueFormatter:fmtVal},
+        legend:{bottom:0,type:"scroll",textStyle:{color:"#476561",fontSize:12}},
+        series:[{
+          name:activeMetric.label,type:"pie",radius:["42%","70%"],center:["50%","44%"],
+          itemStyle:{borderRadius:6,borderColor:"#fff",borderWidth:2},
+          label:{color:"#1f3735",fontSize:12,formatter:"{b} {d}%"},
+          data:visible.map(r=>({name:labelOf(r),value:+r[activeMetric.key]}))
+        }]
+      };
+    } else if(horizontal) {
+      const revRows=[...visible].reverse();
+      const revLabels=[...labels].reverse();
+      const topVal=Math.max(...visible.map(r=>+r[activeMetric.key]));
+      option={
+        animation:true,animationDuration:320,color:palette,
+        tooltip:{trigger:"axis",axisPointer:{type:"shadow"},confine:true,valueFormatter:fmtVal},
+        grid:{left:8,right:24,top:seriesKeys.length>1?32:14,bottom:12,containLabel:true},
+        legend:{show:seriesKeys.length>1,top:0,textStyle:{color:"#476561",fontSize:12}},
+        xAxis:{type:"value",splitLine:{lineStyle:{color:"#e9f1ef",type:"dashed"}},axisLabel:{color:"#57706d",formatter:axisFmt}},
+        yAxis:{type:"category",data:revLabels,axisLine:{lineStyle:{color:"#d4e0de"}},axisTick:{show:false},axisLabel:{color:"#1f3735",width:150,overflow:"truncate"}},
+        series:seriesKeys.map((k,idx)=>({
+          name:metaFor(data,k).label,type:"bar",barMaxWidth:24,
+          itemStyle:{borderRadius:[0,5,5,0]},
+          data:revRows.map(r=>seriesKeys.length===1&&+r[k]===topVal?{value:+r[k],itemStyle:{color:"#047867"}}:{value:+r[k],itemStyle:seriesKeys.length===1?{color:"#68aba0"}:undefined})
+        }))
+      };
+    } else {
+      const topVal=Math.max(...visible.map(r=>+r[activeMetric.key]));
+      option={
+        animation:true,animationDuration:320,color:palette,
+        tooltip:{trigger:"axis",axisPointer:{type:chartType==="line"?"line":"shadow"},confine:true,valueFormatter:fmtVal},
+        grid:{left:10,right:16,top:seriesKeys.length>1?34:18,bottom:28,containLabel:true},
+        legend:{show:seriesKeys.length>1,top:0,textStyle:{color:"#476561",fontSize:12}},
+        xAxis:{type:"category",data:labels,axisLine:{lineStyle:{color:"#d4e0de"}},axisTick:{show:false},axisLabel:{color:"#476561",hideOverlap:true}},
+        yAxis:{type:"value",splitLine:{lineStyle:{color:"#e9f1ef",type:"dashed"}},axisLabel:{color:"#57706d",formatter:axisFmt}},
+        series:seriesKeys.map((k,idx)=>({
+          name:metaFor(data,k).label,type:chartType==="line"?"line":"bar",
+          smooth:chartType==="line"?0.25:false,symbolSize:6,barMaxWidth:34,
+          areaStyle:chartType==="line"&&idx===0?{color:new lib.graphic.LinearGradient(0,0,0,1,[{offset:0,color:"rgba(4,120,103,0.18)"},{offset:1,color:"rgba(4,120,103,0.01)"}])}:undefined,
+          itemStyle:chartType==="bar"?{borderRadius:[5,5,0,0]}:undefined,
+          data:visible.map(r=>chartType==="bar"&&seriesKeys.length===1&&+r[k]===topVal?{value:+r[k],itemStyle:{color:"#047867"}}:chartType==="bar"&&seriesKeys.length===1?{value:+r[k],itemStyle:{color:"#68aba0"}}:+r[k])
+        }))
+      };
+    }
+    chart.setOption(option);
     charts.set(canvas,chart);graphObserver.observe(canvas);
   }
   function renderTable(host,data) {
@@ -980,17 +1141,57 @@
     const graph=el("div","plot"),table=el("div");
     figure.append(graph,table);
     if(info.canPlot) {
-      const controls=el("div","controls");
-      const chartBtn=button("图表","bars",()=>toggle(true)),tableBtn=button("明细","table",()=>toggle(false));
-      function toggle(showChart) {
-        graph.hidden=!showChart;table.hidden=showChart;
-        chartBtn.setAttribute("aria-pressed",String(showChart));
-        tableBtn.setAttribute("aria-pressed",String(!showChart));
-        if(!showChart&&!table.childElementCount)renderTable(table,data);
+      let activeMetric=info.metric;
+      const figtools=el("div","figtools");
+      const distinctFormats=new Set(info.keys.map(k=>metaFor(data,k).format));
+      if(info.keys.length>1&&distinctFormats.size>1) {
+        const select=el("select","metric-select");
+        select.setAttribute("aria-label","切换图表指标");
+        for(const k of info.keys) {
+          const m=metaFor(data,k);
+          const opt=el("option","",m.label);
+          opt.value=k;
+          select.append(opt);
+        }
+        select.onchange=()=>{
+          activeMetric=metaFor(data,select.value);
+          if(currentMode!=="table")setMode(currentMode);
+          else syncPieBtn();
+        };
+        figtools.append(select);
       }
-      controls.append(chartBtn,tableBtn);head.append(controls);
-      toggle(true);
-      renderGraph(graph,info,data);
+      const controls=el("div","controls");
+      const canPieFor=m=>!info.isTime&&info.visible.every(r=>+r[m.key]>=0)&&info.visible.length>=2&&info.visible.length<=8&&m.format!=="percent";
+      const hasAnyPie=info.keys.some(k=>canPieFor(metaFor(data,k)));
+      const modes=info.isTime
+        ?[["line","折线","trend"],["bar","柱状","bars"],["table","明细","table"]]
+        :info.overall!==null
+          ?[["benchmark","基准","bars"],["bar","柱状","bars"],["table","明细","table"]]
+          :[["bar","柱状","bars"],...(hasAnyPie?[["pie","占比","pie"]]:[]),["table","明细","table"]];
+      let currentMode=modes[0][0];
+      const buttons=new Map();
+      function syncPieBtn() {
+        const pieBtn=buttons.get("pie");
+        if(!pieBtn)return;
+        const ok=canPieFor(activeMetric);
+        pieBtn.hidden=!ok;
+        if(!ok&&currentMode==="pie")currentMode="bar";
+      }
+      function setMode(mode) {
+        currentMode=mode;
+        syncPieBtn();
+        const showTable=currentMode==="table";
+        graph.hidden=showTable;table.hidden=!showTable;
+        for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===currentMode));
+        if(showTable){if(!table.childElementCount)renderTable(table,data)}
+        else renderGraph(graph,info,data,currentMode,activeMetric);
+      }
+      for(const [mode,label,ico] of modes) {
+        const b=button(label,ico,()=>setMode(mode));
+        buttons.set(mode,b);controls.append(b);
+      }
+      figtools.append(controls);head.append(figtools);
+      setMode(currentMode);
     } else renderTable(table,data);
     if(info.note) {
       const tip=el("div","footnote");
@@ -1004,8 +1205,13 @@
       const safe=/^[\s]*[=+@-]/.test(s)&&!/^-\d[\d,.]*%?$/.test(s)?"'"+s:s;
       return '"'+safe.replaceAll('"','""')+'"';
     };
+    const rawValue=(value,format)=>{
+      if(value===null||value===undefined)return "";
+      if(isNumericFormat(format)){const n=Number(value);if(Number.isFinite(n))return String(n)}
+      return String(value);
+    };
     const lines=[metas.map(m=>cell(headerLabel(m))).join(",")];
-    for(const row of data.rows) lines.push(metas.map(m=>cell(row[m.key]==null?"":formatCell(row[m.key],m.format))).join(","));
+    for(const row of data.rows) lines.push(metas.map(m=>cell(rawValue(row[m.key],m.format))).join(","));
     const file=el("a");
     file.href=URL.createObjectURL(new Blob(["\uFEFF"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
     file.download="AskData-"+new Date().toISOString().slice(0,10)+".csv";
@@ -1029,17 +1235,35 @@
     if(!catalog)catalog=(await apiJSON("/api/metrics")).metrics;
     return catalog;
   }
+  async function loadDataCatalog() {
+    if(!dataCatalog)dataCatalog=(await apiJSON("/api/data-catalog")).tables;
+    return dataCatalog;
+  }
+  function makeSearchBox(placeholder,onInput) {
+    const wrap=el("div","search-wrap");
+    const box=el("input","search");
+    box.type="text";
+    box.placeholder=placeholder;
+    box.setAttribute("aria-label",placeholder);
+    const clear=button("","close",()=>{
+      box.value="";clear.hidden=true;onInput("");box.focus();
+    },"search-clear");
+    clear.setAttribute("aria-label","清空搜索");
+    clear.hidden=true;
+    box.oninput=()=>{clear.hidden=!box.value;onInput(box.value)};
+    wrap.append(box,clear);
+    return {wrap,box};
+  }
   async function openMetrics() {
     const body=openDrawer("指标字典");
-    const search=el("input","search"),list=el("div","","加载中…");
-    search.type="search";
-    search.placeholder="搜索指标名称或定义";
-    search.setAttribute("aria-label",search.placeholder);
-    body.append(search,list);search.focus();
+    let runFilter=()=>{};
+    const {wrap,box}=makeSearchBox("搜索指标名称或定义",()=>runFilter());
+    const list=el("div","","加载中…");
+    body.append(wrap,list);box.focus();
     try {
       const items=await metrics();
-      function filter() {
-        const text=search.value.trim().toLowerCase();
+      runFilter=function filter() {
+        const text=box.value.trim().toLowerCase();
         list.replaceChildren();
         for(const m of items) {
           if(![m.key,m.label,m.definition,...(m.synonyms||[])].join(" ").toLowerCase().includes(text))continue;
@@ -1055,11 +1279,62 @@
           item.append(askBtn);list.append(item);
         }
         if(!list.childElementCount)list.append(el("div","note","没有匹配的指标。"));
-      }
-      search.oninput=filter;filter();
+      };
+      runFilter();
     } catch {list.textContent="指标暂时无法加载，请稍后重试。"}
   }
+  async function openSchema() {
+    const body=openDrawer("数据表结构");
+    let runFilter=()=>{};
+    const {wrap,box}=makeSearchBox("搜索表名、字段或业务说明",()=>runFilter());
+    const summary=el("p","note","星型数仓只读演示库，支持自动外键关联。");
+    const list=el("div","","加载中…");
+    body.append(summary,wrap,list);box.focus();
+    try {
+      const tables=await loadDataCatalog();
+      const facts=tables.filter(t=>t.kind==="fact").length;
+      const dims=tables.length-facts;
+      summary.textContent=`共 ${tables.length} 张表（${facts} 张事实表 · ${dims} 张维度表），仅允许只读 SELECT 查询。`;
+      runFilter=function filter() {
+        const text=box.value.trim().toLowerCase();
+        list.replaceChildren();
+        const groups=[["fact","事实表（核心业务流水）"],["dim","维度表（分析属性）"]];
+        for(const [kind,label] of groups) {
+          const matched=tables.filter(t=>t.kind===kind&&[t.name,t.description||"",...(t.columns||[]).map(c=>c.name)].join(" ").toLowerCase().includes(text));
+          if(!matched.length)continue;
+          list.append(el("div","schema-group",label));
+          for(const t of matched) {
+            const card=el("article","schema-card");
+            const head=el("div","schema-head");
+            head.append(el("code","",t.name),el("span","badge"+(kind==="fact"?" fact":""),kind==="fact"?"事实表":"维度表"),el("span","badge",thousands(t.rows||0,0)+" 行"));
+            card.append(head);
+            if(t.description)card.append(el("p","note",t.description));
+            const cols=el("div","col-list");
+            for(const c of t.columns||[]) {
+              const tag=el("span","col-tag"+(c.pk?" pk":""),c.name);
+              tag.title=`${c.type}${c.pk?" · 主键":""}`;
+              cols.append(tag);
+            }
+            card.append(cols);
+            if(t.foreign_keys?.length) {
+              const fk=el("div","fk-list");
+              fk.append("外键：");
+              t.foreign_keys.forEach((item,idx)=>{
+                if(idx)fk.append(" · ");
+                fk.append(el("code","",`${item.from} → ${item.table}.${item.to}`));
+              });
+              card.append(fk);
+            }
+            list.append(card);
+          }
+        }
+        if(!list.childElementCount)list.append(el("div","note","没有匹配的数据表或字段。"));
+      };
+      runFilter();
+    } catch {list.textContent="表结构暂时无法加载，请稍后重试。"}
+  }
   $("metrics-btn").onclick=openMetrics;
+  $("schema-btn").onclick=openSchema;
   function copyButton(text,label="复制") {
     const b=button(label,"copy",async()=>{
       try {
@@ -1135,13 +1410,49 @@
     row.append(glyph("logo"),heading);card.append(row);
     if(body)card.append(el("p","summary",body));
   }
-  function renderResponse(card,data) {
+  function renderTracePill(card,data,info) {
+    if(data.legacy)return;
+    const spans=data.spans||[];
+    const retrieve=spans.find(s=>s.name==="retrieve");
+    const tableCount=data.selected_tables?.length||retrieve?.tables||0;
+    const totalTables=config.tables||10;
+    const repairCount=spans.filter(s=>s.name==="repair").length;
+    const latency=data.latency_ms!=null?data.latency_ms+" ms":"";
+    let cls="trace-pill", text="";
+    if(data.route==="refuse") {
+      cls+=" shield";
+      text=["安全护栏前置拦截","未调用模型",latency].filter(Boolean).join(" · ");
+    } else if(data.route==="sql"&&!data.error) {
+      if(repairCount>0) {
+        cls+=" warn";
+        text=[`自动纠错 ${repairCount} 次`,tableCount?`检索 ${tableCount}/${totalTables} 表`:"","AST 只读校验通过",latency].filter(Boolean).join(" · ");
+      } else {
+        const mNames=(data.metric_keys||[]).map(k=>METRIC_NAMES[k]||k);
+        const leadPart=mNames.length?"语义层命中 "+mNames.join("/"):"自由查询分析";
+        const modelPart=data.model&&data.model!=="mock"?data.model.replace(/^gemini-/i,"Gemini "):"";
+        text=[leadPart,tableCount?`检索 ${tableCount}/${totalTables} 表`:"","AST 校验通过",modelPart,latency].filter(Boolean).join(" · ");
+      }
+    } else if(data.route==="knowledge") {
+      text=["语义层直答口径","0 SQL",latency].filter(Boolean).join(" · ");
+    } else if(data.route==="clarify") {
+      text=["语义层口径消歧","待确认",latency].filter(Boolean).join(" · ");
+    } else if(data.route==="sql"&&data.error) {
+      cls+=" warn";
+      text=["执行未通过","点击查看执行轨迹",latency].filter(Boolean).join(" · ");
+    } else return;
+    const pill=button(text,"check",()=>openBasis(data,info),cls);
+    pill.title="点击查看完整执行轨迹与计算依据";
+    card.append(pill);
+  }
+  function renderResponse(card,data,opts={}) {
     card.replaceChildren();
     if (data.resolved_question&&data.resolved_question!==data.question) {
       const resolved=el("div","resolved");
       resolved.append(glyph("diag"),"沿用上文 · "+data.resolved_question);card.append(resolved);
     }
     let info,copyText=data.answer;
+    if(data.route==="sql"&&!data.legacy&&!data.error&&data.rows?.length)info=describe(data);
+    renderTracePill(card,data,info);
     if(data.legacy) {
       lead(card,"历史分析","",data.answer);
     } else if(data.route==="sql") {
@@ -1151,7 +1462,6 @@
       } else if(!data.rows?.length) {
         lead(card,"这个范围内没有数据","",dateLabel(data)||"可以尝试其他日期或维度。");
       } else {
-        info=describe(data);
         lead(card,info.heading,info.highlight,info.summary);
         if(!info.single)renderFigure(card,data,info);
         copyText=[info.heading+info.highlight,info.summary].filter(Boolean).join("\n");
@@ -1162,8 +1472,26 @@
     } else if(data.route==="clarify"&&data.analysis?.reason==="sales_caliber") {
       const time=data.analysis.time_range?.join("")||"上月";
       lead(card,"你想看哪种销售额？","","统计时间为"+time+"。请选择是否扣除退款。");
-      card.append(choice("GMV","trend",()=>ask(time+" GMV 是多少？"),"未扣退款的成交总额"),
-        choice("净收入","bars",()=>ask(time+"净收入是多少？"),"从 GMV 中扣除退款金额"));
+      const items=[
+        ["GMV","trend",time+" GMV 是多少？","未扣退款的成交总额"],
+        ["净收入","bars",time+"净收入是多少？","从 GMV 中扣除退款金额"]
+      ];
+      const nodes=[];
+      for(const [label,ico,q,desc] of items) {
+        const node=choice(label,ico,()=>{
+          if(busy||node.classList.contains("locked"))return;
+          for(const other of nodes){other.classList.add("locked");other.disabled=true}
+          node.classList.add("picked");
+          ask(q);
+        },desc);
+        if(opts.lockedClarify) {
+          node.classList.add("locked");
+          node.disabled=true;
+          if(opts.nextQuestion&&opts.nextQuestion.includes(label))node.classList.add("picked");
+        }
+        nodes.push(node);
+        card.append(node);
+      }
     } else {
       const title=data.route==="refuse"?"此请求无法执行":data.analysis?.reason==="demo_scope"?"试试演示库支持的问法":"请补充查询条件";
       lead(card,title,"",data.answer);
@@ -1182,16 +1510,35 @@
     const time=data.analysis?.time_range?.join("")||"上月";
     const currentMonth=data.data_as_of?.slice(0,7);
     const other=data.date_range?.start?.slice(0,7)===currentMonth?"上月":"本月";
-    let qs=[demoQuestion,examples[1][1]];
-    if(data.route==="clarify"&&data.analysis?.reason==="sales_caliber") qs=[];
-    else if (data.route==="sql"&&!data.error) {
+    let qs=isMock()?[demoQuestion,examples[1][1]]:["今年每个月 GMV 趋势",demoQuestion,"上月销量前 5 的商品"];
+    if(data.route==="clarify"&&data.analysis?.reason==="sales_caliber") {
+      return;
+    } else if (data.route==="knowledge") {
+      if(key==="category_gmv")qs=["本月各品类销售额 Top 3","上月各品类销售额 Top 3",isMock()?demoQuestion:"今年每个月 GMV 趋势"];
+      else if(key==="refund_rate")qs=[demoQuestion,"今年各区域退款率","上月各渠道 GMV"];
+      else if(key==="gross_margin"&&!isMock())qs=["上月毛利率是多少？","今年各品类毛利率对比","今年每个月 GMV 趋势"];
+      else if(key&&!isMock())qs=[`上月 ${METRIC_NAMES[key]||key} 是多少？`,"今年每个月 GMV 趋势",demoQuestion];
+      else qs=[demoQuestion,"本月各品类销售额 Top 3","今年各区域退款率"];
+    } else if (data.route==="sql"&&!data.error) {
       if(key==="category_gmv")qs=[other+"各品类销售额 Top 3",time+" GMV 是多少？","品类销售额怎么算的？"];
-      else if(key==="refund_rate")qs=cols.includes("channel_name")?["今年各区域退款率","上月各渠道 GMV","退款率怎么算的？"]:cols.includes("region_group")?[demoQuestion,"本月各品类销售额 Top 3","退款率怎么算的？"]:[demoQuestion,"今年各区域退款率","退款率怎么算的？"];
-      else if(key==="gmv")qs=["那"+other+"呢？",cols.includes("channel_name")?"那各区域呢？":"那各渠道呢？",time+"净收入是多少？"];
+      else if(key==="refund_rate") {
+        const topName=data.rows?.[0]?.channel_name||data.rows?.[0]?.region_group;
+        const whyChip=!isMock()&&topName?`为什么${topName}这么高？`:null;
+        qs=cols.includes("channel_name")?[...(whyChip?[whyChip]:[]),"今年各区域退款率","上月各渠道 GMV","退款率怎么算的？"]
+          :cols.includes("region_group")?[...(whyChip?[whyChip]:[]),demoQuestion,"本月各品类销售额 Top 3","退款率怎么算的？"]
+          :[demoQuestion,"今年各区域退款率","退款率怎么算的？"];
+      } else if(key==="gmv")qs=["那"+other+"呢？",cols.includes("channel_name")?"那各区域呢？":"那各渠道呢？",time+"净收入是多少？"];
       else if(key==="order_count"||key==="net_revenue"||key==="aov")qs=["那"+other+"呢？",cols.includes("region_group")?"按渠道看":"按区域看",time+" GMV 是多少？"];
+      else if(!isMock())qs=["那"+other+"呢？","今年每个月 GMV 趋势",demoQuestion];
     }
     const asked=new Set([...document.querySelectorAll("#turns .user")].map(n=>n.textContent.trim().toLowerCase()));
-    for(const q of qs.filter(q=>!asked.has(q.trim().toLowerCase())))quick.append(button(q,"diag",()=>ask(q)));
+    let picked=qs.filter(q=>!asked.has(q.trim().toLowerCase())).slice(0,3);
+    if(!picked.length) {
+      const pool=isMock()?[demoQuestion,"本月各品类销售额 Top 3","今年各区域退款率","上月各渠道 GMV","退款率怎么算的？"]
+        :["今年每个月 GMV 趋势",demoQuestion,"上月销量前 5 的商品","上月毛利率是多少？","今年各区域退款率"];
+      picked=pool.filter(q=>!asked.has(q.trim().toLowerCase())).slice(0,2);
+    }
+    for(const q of picked)quick.append(button(q,"diag",()=>ask(q)));
   }
   async function requestStream(question,onNode) {
     const options={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question,session_id:sessionId})};
@@ -1199,7 +1546,10 @@
     if(!window.ReadableStream)return apiJSON("/api/ask",options);
     const response=await apiFetch("/api/ask/stream",options);
     if(response.status===429)throw new Error("throttle");
-    if(!response.ok)throw new Error("failed");
+    if(!response.ok) {
+      const err=await response.json().catch(()=>({}));
+      throw Object.assign(new Error("server"),{detail:typeof err.detail==="string"?err.detail:""});
+    }
     const reader=response.body.getReader(),decoder=new TextDecoder();
     let buffer="",result;
     try {
@@ -1207,13 +1557,13 @@
         const {done,value}=await reader.read();
         buffer+=decoder.decode(value,{stream:!done});
         const lines=buffer.split(/\r?\n/);
-        buffer=lines.pop();
+        buffer=done?"":lines.pop();
         for(const line of lines) {
           if(!line.startsWith("data:"))continue;
           const event=JSON.parse(line.slice(5));
           if(event.type==="node")onNode(event);
           if(event.type==="result")result=event.data;
-          if(event.type==="error")throw new Error("failed");
+          if(event.type==="error")throw Object.assign(new Error("server"),{detail:event.message||""});
         }
         if(done)break;
       }
@@ -1242,14 +1592,20 @@
     } catch(error) {
       if(rid!==lastRequest)return;
       card.replaceChildren();
-      const msg=error.message==="throttle"?"提问过于频繁，请稍后重试。":"连接中断，请先查看会话记录，确认本次结果是否已保存。";
+      const msg=error.message==="throttle"
+        ?"提问过于频繁，请稍后重试。"
+        :error.message==="server"
+          ?(error.detail||"本次查询未能完成，请稍后重试。")
+          :"连接中断，请先查看会话记录，确认本次结果是否已保存。";
       lead(card,"未收到完整结果","",msg);
       input.value=question;
     } finally {
       if(rid===lastRequest) {
-        setBusy(false);revealTurn(turn);
-        if(matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true});
-        loadSessions();
+        await loadSessions();
+        if(rid===lastRequest) {
+          setBusy(false);revealTurn(turn);
+          if(matchMedia("(pointer:fine)").matches)input.focus({preventScroll:true});
+        }
       }
     }
   }
@@ -1311,7 +1667,7 @@
         card.appendChild(el("div", "value", String(value)));
         cards.appendChild(card);
       });
-      statusText.textContent = `数据库 ${ready.db ? "正常" : "异常"} · 模型 ${ready.llm ? "就绪" : "未配置"}（${ready.llm_mode}）`;
+      statusText.textContent = `数据库 ${ready.db ? "正常" : "异常"} · 模型 ${ready.llm ? "就绪" : "未配置"}（${ready.llm_mode}）· 游客模式 ${ready.guest_llm_mode || "mock"}`;
     } catch (error) {
       cards.textContent = "加载失败";
       statusText.textContent = error.message;
@@ -1475,12 +1831,13 @@
 
 
   async function boot() {
-    const session=fetch("/api/auth/me").catch(()=>null);
+    const session=fetch("/api/auth/session").catch(()=>null);
     await loadConfig();
     try {
       const response=await session;
-      if(!response?.ok){showLogin(response?"":"无法连接服务");return}
+      if(!response?.ok){showLogin("无法连接服务");return}
       const {user}=await response.json();
+      if(!user){showLogin();return}
       await enter(user);
     } catch {showLogin("无法加载工作区，请稍后重试。")}
   }
