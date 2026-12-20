@@ -1,10 +1,9 @@
-# AskData D0 问题集
+# AskData 评估问题集
 
-> 版本：v0.1
-> 日期：2026-11-05
-> 用途：D0 需求冻结；D7 转成 golden JSONL（补 gold SQL / 预期结果）
+> 版本：v1.0
+> 用途：40 道覆盖查数、口径、追问与对抗的基准问题集（对应 `data/golden.jsonl`）
 > 约定：SQL = 应生成并执行；CLARIFY = 先追问；REFUSE = 拒答
-> D4 修正：去掉 Q016/Q024/Q026/Q030/Q034 中无语义必要的 `dim_dates` 依赖。
+> 修订说明：去掉 Q016/Q024/Q026/Q030/Q034 中无语义必要的 `dim_dates` 依赖。
 
 ## 0. 汇总
 
@@ -93,12 +92,10 @@
 
 **表覆盖**：`fact_orders`、`fact_order_items`、`fact_refunds`、`dim_customers`、`dim_products`、`dim_regions`、`dim_dates`、`dim_channels`、`dim_campaigns`、`dim_sales_reps` 全部出现。
 
-## 6. D7 转换说明
+## 6. Golden 数据集格式
 
-每条问题在 D7 转成一行 JSONL：
+40 条问题已整理为 `data/golden.jsonl`（含 `gold_sql` 与预期路由）：
 
 ```json
 {"id": "Q001", "question": "上月 GMV 是多少？", "difficulty": "simple", "gold_sql": "...", "expect_refusal": false, "tags": ["gmv", "date"]}
 ```
-
-D0 只冻结“问什么、涉及哪些表/指标、期望路由”；gold SQL 和预期结果在 D7 补。

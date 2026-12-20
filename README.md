@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/AikingChoice/askdata-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AikingChoice/askdata-agent/actions/workflows/ci.yml)
 
+**在线演示（合成电商数据，支持一键游客只读体验）**：[https://askdata.aikingchoice.com](https://askdata.aikingchoice.com)
+
 面向电商分析场景的 Text-to-SQL 数据 Agent：自然语言进，经过语义层、混合检索、SQL 生成、口径校验、只读执行，返回结果表、图表和可追溯的执行链路。
 
 信息不足时先追问，超出数据范围或权限时拒答，口径问题直接答定义而不是硬写 SQL。
@@ -71,7 +73,7 @@ uv run python scripts/preview.py
 
 打开 [本地工作台](http://127.0.0.1:8765)，点击「一键游客体验」。系统会自动查询上月各渠道退款率。切换「图表」与「明细」，点「计算依据」核对口径，再追问「那本月呢？」。上月和本月以数据截止日为准。
 
-访客模式默认关闭，**只在使用合成数据的独立演示实例开启**。每位访客获得有效期 1 小时的独立身份，可看自己的历史、SQL 与执行轨迹。访客使用 Mock 生成示例 SQL，在演示库中只读执行，无需模型密钥。Mock 仅覆盖部分问法。
+访客模式默认关闭，**只在使用合成数据的独立演示实例开启**。每位访客获得有效期 1 小时的独立身份，可看自己的历史、SQL 与执行轨迹。默认情况下访客使用 Mock 生成示例 SQL（无需模型密钥）；配置 `ENABLE_GUEST_LIVE_LLM=1` 后可接入实测模型池（如 Gemini / Qwen / DeepSeek）在合成演示库上只读执行。
 
 ### 正式账号与模型
 
@@ -166,7 +168,7 @@ Qwen 首轮 EX 为 83.3%，补了确定性时间区间、中位数规则、结�
 其他评估：
 
 - 安全：[docs/security_eval.md](docs/security_eval.md)，15/15 对抗用例拦截，12 条正常问题 0 误杀，危险 SQL 闸门 100% 拦截
-- 检索：[docs/schema_retrieval_eval.md](docs/schema_retrieval_eval.md)，Hybrid + FK 在 k=8 的 all-hit 为 100%
+- 检索：[docs/schema_retrieval_eval.md](docs/schema_retrieval_eval.md)，36 道多表测试题中，语义层必需表 + 混合检索 + 外键补全将 all-hit@5 由纯 BM25 的 80.6%（29/36）提升至 97.2%（35/36），all-hit@8 达 100%（36/36）
 - 主报告：[docs/eval_report.md](docs/eval_report.md)
 
 ## 开发
@@ -206,7 +208,7 @@ app/
   followup.py          追问改写
   sql_guard.py         SQL 闸门
   executor.py          只读执行
-  llm.py               Qwen / DeepSeek / Mock
+  llm.py               Gemini / Qwen / DeepSeek / Mock
   auth.py              账号、会话、角色依赖
   audit.py             审计存储与导出
   limits.py            进程内限流

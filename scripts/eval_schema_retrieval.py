@@ -115,10 +115,10 @@ def main() -> None:
             }
 
     lines = [
-        "# AskData D4 Schema 检索评估",
+        "# AskData Schema 检索评估",
         "",
-        f"> 日期：2026-12-17",
-        f"> 问题总数：{len(records)}（有表期望 {len(with_tables)}，对抗/无表期望跳过 {skipped}）",
+        "> 日期：2026-12-20",
+        f"> 问题总数：{len(records) + skipped}（有表期望 {len(with_tables)}，对抗/无表期望跳过 {skipped}）",
         "> 方法：keyword baseline / BM25 / BM25 + 外键图 / BM25+TF-IDF 向量 RRF + 外键图 / 语义层必需表 + 混合检索 + 外键图",
         "",
         "## 1. 汇总",
@@ -168,8 +168,8 @@ def main() -> None:
 
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print("== D4 schema retrieval ==")
-    print(f"questions={len(records)} with_tables={len(with_tables)} skipped={skipped}")
+    print("== Schema retrieval eval ==")
+    print(f"questions={len(records) + skipped} with_tables={len(with_tables)} skipped={skipped}")
     for name, _ in methods:
         print(name)
         for k in KS:

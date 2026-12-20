@@ -60,11 +60,16 @@ def main() -> None:
         SELECT SUM(net_amount) FROM fact_orders
         WHERE date_id BETWEEN 20261001 AND 20261031 AND status <> 'cancelled'
     """)
-    refund = scalar(conn, """
+    refund_by_refund_date = scalar(conn, """
         SELECT SUM(refund_amount) FROM fact_refunds
         WHERE refund_date_id BETWEEN 20261001 AND 20261031
     """)
-    print("refund", refund, "gmv", gmv, "rate", round((refund or 0) / (gmv or 1), 4))
+    refund_by_order_date = scalar(conn, """
+        SELECT COALESCE(SUM(r.refund_amount), 0)
+        FROM fact_refunds r JOIN fact_orders o ON r.order_id = o.order_id
+        WHERE o.date_id BETWEEN 20261001 AND 20261031 AND o.status <> 'cancelled'
+    """)
+    print("refund(by refund_date)", refund_by_refund_date, "refund(by order_date)", refund_by_order_date, "gmv", gmv, "rate(by order_date)", round((refund_by_order_date or 0) / (gmv or 1), 4))
 
     print("\n== Q009 new customers on 2026-11-04 ==")
     print(scalar(conn, "SELECT COUNT(*) FROM dim_customers WHERE register_date_id = 20261104"))
